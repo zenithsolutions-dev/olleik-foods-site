@@ -81,7 +81,7 @@ export async function fetchProductCounts(): Promise<{
       .is("product_costs", null),
   ]);
   const error = total.error ?? active.error ?? withoutCost.error;
-  if (error) console.error("[admin] failed to count products:", error.message);
+  if (error) console.error("[admin] failed to count products:", error.code, error.message);
   return {
     total: total.count ?? 0,
     active: active.count ?? 0,
