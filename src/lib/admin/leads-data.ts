@@ -1,5 +1,6 @@
 import "server-only";
 import { getAdminClient } from "@/lib/supabase/admin";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import type { Lead, LeadStatus } from "./types";
 import { SEED_DATA } from "./mock-data";
 
@@ -31,12 +32,14 @@ export async function fetchAdminLeads(): Promise<AdminLeads> {
     return { leads: SEED_DATA.leads, live: false };
   }
 
-  const { data, error } = await admin
-    .from("leads")
-    .select(
-      "id, business_name, contact_name, email, phone, message, status, submitted_at",
-    )
-    .order("submitted_at", { ascending: false });
+  const { data, error } = await fetchAllRows<LeadRow>((from, to) =>
+    admin
+      .from("leads")
+      .select("id, business_name, contact_name, email, phone, message, status, submitted_at")
+      .order("submitted_at", { ascending: false })
+      .order("id")
+      .range(from, to),
+  );
 
   if (error) {
     // Surface in server logs; show an empty live list rather than masking the
@@ -45,7 +48,7 @@ export async function fetchAdminLeads(): Promise<AdminLeads> {
     return { leads: [], live: true };
   }
 
-  const leads: Lead[] = (data as LeadRow[]).map((r) => ({
+  const leads: Lead[] = (data ?? []).map((r) => ({
     id: r.id,
     businessName: r.business_name,
     contactName: r.contact_name,

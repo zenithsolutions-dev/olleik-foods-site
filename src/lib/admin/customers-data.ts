@@ -68,17 +68,21 @@ export async function fetchAdminCustomers(): Promise<AdminCustomers> {
 
   // Counted by the database: reading the assignment rows to count them here stops at the API's
   // row cap (1,000 by default), which is only a handful of customers' catalogs.
-  const { data, error } = await admin
-    .from("customers")
-    .select(`${CUSTOMER_COLUMNS}, customer_products(count)`)
-    .order("business_name", { ascending: true });
+  const { data, error } = await fetchAllRows<CustomerRow & { customer_products: { count: number }[] }>((from, to) =>
+    admin
+      .from("customers")
+      .select(`${CUSTOMER_COLUMNS}, customer_products(count)`)
+      .order("business_name", { ascending: true })
+      .order("id")
+      .range(from, to),
+  );
 
   if (error) {
     console.error("[admin] failed to load customers:", error.message);
     return { customers: [], counts: {}, live: true };
   }
 
-  const rows = data as unknown as (CustomerRow & { customer_products: { count: number }[] })[];
+  const rows = data ?? [];
   const counts = Object.fromEntries(rows.map((r) => [r.id, r.customer_products[0]?.count ?? 0]));
   return { customers: rows.map(toCustomer), counts, live: true };
 }

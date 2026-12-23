@@ -56,10 +56,14 @@ export async function fetchCustomerVisibility(
         .from("customer_visible_categories")
         .select("category_id")
         .eq("customer_id", customerId),
-      admin
-        .from("customer_hidden_products")
-        .select("product_id")
-        .eq("customer_id", customerId),
+      fetchAllRows((from, to) =>
+        admin
+          .from("customer_hidden_products")
+          .select("product_id")
+          .eq("customer_id", customerId)
+          .order("product_id")
+          .range(from, to),
+      ),
     ]);
   // 42P01 = table missing (column exists but tables don't — a partial 0008).
   // Surface loudly in logs; treat config as empty so the page still renders.

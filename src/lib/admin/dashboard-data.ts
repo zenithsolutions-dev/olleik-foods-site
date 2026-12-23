@@ -1,5 +1,6 @@
 import "server-only";
 import { getAdminClient } from "@/lib/supabase/admin";
+import { fetchAllRows, fetchOrderRows } from "@/lib/supabase/fetch-all";
 import {
   aggregateDay,
   aggregateProfit,
@@ -46,10 +47,9 @@ export type DashboardStats = {
 export async function fetchPendingNow(): Promise<{ count: number; cents: number }> {
   const admin = getAdminClient();
   if (!admin) return { count: 0, cents: 0 };
-  const { data, error } = await admin
-    .from("orders")
-    .select("total_cents")
-    .eq("status", "new");
+  const { data, error } = await fetchAllRows((from, to) =>
+    admin.from("orders").select("total_cents").eq("status", "new").order("id").range(from, to),
+  );
   if (error) {
     if (error.code !== "42P01") console.error("[admin] pending-now read failed:", error.message);
     return { count: 0, cents: 0 };
@@ -100,12 +100,13 @@ export async function fetchDashboardStats(
   const periodLabel = isToday ? "Today" : range.label;
   const periodPreset = isToday ? "today" : range.preset;
 
-  let periodQuery = admin.from("orders").select("id, status, fulfillment, total_cents");
-  if (periodStart) periodQuery = periodQuery.gte("created_at", periodStart.toISOString());
-  if (periodEnd) periodQuery = periodQuery.lt("created_at", periodEnd.toISOString());
-
   const [todayRes, yesterdayRes, offersRes] = await Promise.all([
-    periodQuery,
+    fetchAllRows((from, to) => {
+      let q = admin.from("orders").select("id, status, fulfillment, total_cents");
+      if (periodStart) q = q.gte("created_at", periodStart.toISOString());
+      if (periodEnd) q = q.lt("created_at", periodEnd.toISOString());
+      return q.order("id").range(from, to);
+    }),
     isToday
       ? admin
           .from("orders")
@@ -146,14 +147,8 @@ export async function fetchDashboardStats(
     .map((r) => r.id);
   if (acceptedIds.length > 0) {
     const [itemsRes, costsRes] = await Promise.all([
-      admin
-        .from("order_items")
-        .select("order_id, product_id, qty, line_total_cents")
-        .in("order_id", acceptedIds),
-      admin
-        .from("order_item_costs")
-        .select("order_id, product_id, cost_cents")
-        .in("order_id", acceptedIds),
+      fetchOrderRows(admin, "order_items", "order_id, product_id, qty, line_total_cents", acceptedIds),
+      fetchOrderRows(admin, "order_item_costs", "order_id, product_id, cost_cents", acceptedIds),
     ]);
     if (itemsRes.error) {
       console.error("[admin] dashboard items read failed:", itemsRes.error.message);

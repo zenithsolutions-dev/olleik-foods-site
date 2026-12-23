@@ -1,5 +1,6 @@
 import "server-only";
 import { getAdminClient } from "@/lib/supabase/admin";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 
 // CP-3b admin inventory reads (service role — product_inventory is deny-all to
 // every customer session; stock quantities exist ONLY on admin screens).
@@ -22,9 +23,13 @@ export async function fetchProductInventory(): Promise<AdminInventory> {
   const admin = getAdminClient();
   if (!admin) return { stock: {}, migrationApplied: true };
 
-  const { data, error } = await admin
-    .from("product_inventory")
-    .select("product_id, stock_qty, low_stock_threshold");
+  const { data, error } = await fetchAllRows((from, to) =>
+    admin
+      .from("product_inventory")
+      .select("product_id, stock_qty, low_stock_threshold")
+      .order("product_id")
+      .range(from, to),
+  );
   if (error) {
     if (error.code !== "42P01")
       console.error("[admin] inventory read failed:", error.message);
@@ -59,10 +64,14 @@ export async function fetchLowStock(): Promise<{
   const admin = getAdminClient();
   if (!admin) return { items: [], migrationApplied: true };
 
-  const { data, error } = await admin
-    .from("product_inventory")
-    .select("product_id, stock_qty, low_stock_threshold, products(name, sku, is_active)")
-    .order("stock_qty", { ascending: true });
+  const { data, error } = await fetchAllRows((from, to) =>
+    admin
+      .from("product_inventory")
+      .select("product_id, stock_qty, low_stock_threshold, products(name, sku, is_active)")
+      .order("stock_qty", { ascending: true })
+      .order("product_id")
+      .range(from, to),
+  );
   if (error) {
     if (error.code !== "42P01")
       console.error("[admin] low-stock read failed:", error.message);
