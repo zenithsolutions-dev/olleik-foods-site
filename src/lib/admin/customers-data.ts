@@ -65,20 +65,21 @@ export async function fetchAdminCustomers(): Promise<AdminCustomers> {
     return { customers: SEED_DATA.customers, counts, live: false };
   }
 
-  const [{ data: rows, error }, { data: cpRows, error: cpErr }] = await Promise.all([
-    admin.from("customers").select(CUSTOMER_COLUMNS).order("business_name", { ascending: true }),
-    admin.from("customer_products").select("customer_id"),
-  ]);
+  // Counted by the database: reading the assignment rows to count them here stops at the API's
+  // row cap (1,000 by default), which is only a handful of customers' catalogs.
+  const { data, error } = await admin
+    .from("customers")
+    .select(`${CUSTOMER_COLUMNS}, customer_products(count)`)
+    .order("business_name", { ascending: true });
 
   if (error) {
     console.error("[admin] failed to load customers:", error.message);
     return { customers: [], counts: {}, live: true };
   }
-  if (cpErr) console.error("[admin] failed to count customer_products:", cpErr.message);
 
-  const customers = (rows as CustomerRow[]).map(toCustomer);
-  const counts = tally(((cpRows as { customer_id: string }[]) ?? []).map((r) => r.customer_id));
-  return { customers, counts, live: true };
+  const rows = data as unknown as (CustomerRow & { customer_products: { count: number }[] })[];
+  const counts = Object.fromEntries(rows.map((r) => [r.id, r.customer_products[0]?.count ?? 0]));
+  return { customers: rows.map(toCustomer), counts, live: true };
 }
 
 function tally(ids: string[]): Record<string, number> {

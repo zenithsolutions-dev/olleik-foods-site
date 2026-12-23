@@ -21,8 +21,7 @@ export default async function AdminLayout({
   const { email: adminEmail, isOwner } = await getAdminAccess();
   // Live "N new" badge on the Orders nav item, refreshed on every admin page
   // render (admin pages are all force-dynamic).
-  const newOrderCount = await fetchNewOrderCount();
-  const business = await getBusinessIdentity();
+  const [newOrderCount, business] = await Promise.all([fetchNewOrderCount(), getBusinessIdentity()]);
 
   return (
     <AdminProvider>

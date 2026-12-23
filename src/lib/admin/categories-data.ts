@@ -37,27 +37,20 @@ export async function fetchAdminCategories(): Promise<AdminCategories> {
     return { categories: SEED_DATA.categories, counts, live: false };
   }
 
-  const [catsRes, prodRes] = await Promise.all([
-    admin
-      .from("categories")
-      .select("id, name, description, parent_id")
-      .order("name", { ascending: true }),
-    admin.from("products").select("category_id"),
-  ]);
+  // Counted by the database, not by reading every product row (see fetchAdminCustomers).
+  const { data, error } = await admin
+    .from("categories")
+    .select("id, name, description, parent_id, products(count)")
+    .order("name", { ascending: true });
 
-  if (catsRes.error) {
-    console.error("[admin] failed to load categories:", catsRes.error.message);
+  if (error) {
+    console.error("[admin] failed to load categories:", error.message);
     return { categories: [], counts: {}, live: true };
   }
 
-  let counts: Record<string, number> = {};
-  if (prodRes.error) {
-    console.error("[admin] failed to load product counts:", prodRes.error.message);
-  } else {
-    counts = tally(prodRes.data as { category_id: string | null }[]);
-  }
-
-  const categories: Category[] = (catsRes.data as CategoryRow[]).map((r) => ({
+  const rows = data as unknown as (CategoryRow & { products: { count: number }[] })[];
+  const counts = Object.fromEntries(rows.map((r) => [r.id, r.products[0]?.count ?? 0]));
+  const categories: Category[] = rows.map((r) => ({
     id: r.id,
     name: r.name,
     description: r.description ?? undefined,

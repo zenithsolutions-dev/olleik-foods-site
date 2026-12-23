@@ -1,10 +1,9 @@
 import { DashboardClient } from "./dashboard-client";
 import { DashboardLive } from "./dashboard-live";
 import { fetchAdminLeads } from "@/lib/admin/leads-data";
-import { fetchAdminProducts } from "@/lib/admin/products-data";
+import { fetchProductCounts } from "@/lib/admin/products-data";
 import { fetchAdminCustomers, fetchActivationMap } from "@/lib/admin/customers-data";
 import { fetchLowStock } from "@/lib/admin/inventory-data";
-import { fetchProductCosts } from "@/lib/admin/pricing-data";
 import { fetchDashboardStats, fetchPendingNow } from "@/lib/admin/dashboard-data";
 import { fetchProductSales, fetchCustomerSales } from "@/lib/admin/analytics-data";
 import { rankProducts, rankCustomers, splitByActivity } from "@/lib/admin/analytics-math";
@@ -33,10 +32,9 @@ export default async function AdminDashboardPage({
   };
   const [
     { leads, live },
-    { products },
+    productCounts,
     { customers },
     lowStock,
-    { costs },
     stats,
     pendingNow,
     productSales,
@@ -44,10 +42,9 @@ export default async function AdminDashboardPage({
     allTimeCustomers,
   ] = await Promise.all([
     fetchAdminLeads(),
-    fetchAdminProducts(),
+    fetchProductCounts(),
     fetchAdminCustomers(),
     fetchLowStock(),
-    fetchProductCosts(),
     fetchDashboardStats(new Date(), range),
     fetchPendingNow(),
     fetchProductSales(bounds),
@@ -80,10 +77,6 @@ export default async function AdminDashboardPage({
     new Date(),
   ).inactive.length;
 
-  // Same definition as the products-page warning: ACTIVE products with no
-  // purchase cost (margin rules can't price them).
-  const missingCostCount = products.filter((p) => p.isActive && costs[p.id] == null).length;
-
   // Invited-but-never-signed-in, via ONE listUsers call (shared derivation
   // with the per-customer badge — extracted, not copied).
   const linkedIds = customers
@@ -110,15 +103,19 @@ export default async function AdminDashboardPage({
         <DashboardLive />
       </header>
       <DashboardClient
-        leads={leads}
-        products={products}
-        customers={customers}
+        recentLeads={leads.slice(0, 5)}
+        newLeads={leads.filter((l) => l.status === "new").length}
+        productCounts={{ total: productCounts.total, active: productCounts.active }}
+        customerCounts={{
+          total: customers.filter((c) => c.status !== "archived").length,
+          active: customers.filter((c) => c.status === "active").length,
+        }}
         live={live}
         lowStock={lowStock.items}
         stats={isOwner ? stats : statsWithoutProfit(stats)}
         showCosts={isOwner}
         pendingNow={pendingNow}
-        missingCostCount={isOwner ? missingCostCount : 0}
+        missingCostCount={isOwner ? productCounts.activeWithoutCost : 0}
         pendingActivationCount={pendingActivationCount}
         topProducts={topProducts}
         topCustomers={topCustomers}
