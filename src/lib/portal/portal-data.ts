@@ -135,10 +135,32 @@ export async function fetchMyCatalogPage(opts: {
   };
 
   // First pass with the requested page; the count comes back with it, so an
-  // out-of-range page can be clamped and re-fetched once.
+  // out-of-range page can be clamped and re-fetched once. Everything that does
+  // not depend on which products are on the page is read at the same time:
+  //  - the caller's own assignments (RLS: own rows only) for badge + price
+  //  - category taxonomy for labels, each with one visible product id (if any)
+  //    to say whether it belongs in the filter dropdown
+  //  - the caller's own active offers
   const requested = Math.max(1, Math.floor(opts.page) || 1);
   let from = (requested - 1) * PORTAL_PAGE_SIZE;
-  const first = await buildQuery(from, from + PORTAL_PAGE_SIZE - 1);
+  const [
+    first,
+    { data: cpRows, error: cpErr },
+    { data: cats },
+    { data: offerRows, error: offerErr },
+  ] = await Promise.all([
+    buildQuery(from, from + PORTAL_PAGE_SIZE - 1),
+    supabase.from("customer_products").select("product_id, price_cents"),
+    supabase
+      .from("categories")
+      .select("id, name, parent_id, products(id)")
+      .eq("products.is_active", true)
+      .limit(1, { referencedTable: "products" }),
+    supabase
+      .from("customer_offers")
+      .select("title, product_id, discount_kind, discount_value, starts_at, ends_at, is_active")
+      .eq("is_active", true),
+  ]);
   if (first.error) {
     console.error("[portal] catalog read failed:", first.error.message);
     return { items: [], total: 0, page: 1, pageCount: 1, categoryOptions: [] };
@@ -154,25 +176,6 @@ export async function fetchMyCatalogPage(opts: {
     rows = retry.data ?? [];
   }
 
-  // Everything else the page needs, in parallel:
-  //  - the caller's own assignments (RLS: own rows only) for badge + price
-  //  - category taxonomy for labels + the filter dropdown
-  //  - visible category ids (single-column scan of the RLS-visible set)
-  //  - the caller's own active offers
-  const [
-    { data: cpRows, error: cpErr },
-    { data: cats },
-    { data: visCatRows },
-    { data: offerRows, error: offerErr },
-  ] = await Promise.all([
-    supabase.from("customer_products").select("product_id, price_cents"),
-    supabase.from("categories").select("id, name, parent_id"),
-    supabase.from("products").select("category_id").eq("is_active", true),
-    supabase
-      .from("customer_offers")
-      .select("title, product_id, discount_kind, discount_value, starts_at, ends_at, is_active")
-      .eq("is_active", true),
-  ]);
   if (cpErr) console.error("[portal] assignments read failed:", cpErr.message);
   // Offers are non-fatal: if the read fails, prices simply fall back to effective.
   if (offerErr) console.error("[portal] offers read failed:", offerErr.message);
@@ -205,7 +208,7 @@ export async function fetchMyCatalogPage(opts: {
     ]),
   );
 
-  type CatMeta = { id: string; name: string; parent_id: string | null };
+  type CatMeta = { id: string; name: string; parent_id: string | null; products: { id: string }[] };
   const catMeta = new Map(((cats as CatMeta[] | null) ?? []).map((c) => [c.id, c]));
   // Subcategories display as "Parent · Child".
   const catLabel = (id: string): string => {
@@ -215,13 +218,9 @@ export async function fetchMyCatalogPage(opts: {
     return parent ? `${parent.name} · ${c.name}` : c.name;
   };
 
-  const visibleCatIds = new Set(
-    (((visCatRows as { category_id: string | null }[]) ?? []))
-      .map((r) => r.category_id)
-      .filter((x): x is string => x != null),
-  );
-  const categoryOptions: PortalCategoryOption[] = [...visibleCatIds]
-    .map((id) => ({ id, label: catLabel(id) }))
+  const categoryOptions: PortalCategoryOption[] = [...catMeta.values()]
+    .filter((c) => c.products.length > 0)
+    .map((c) => ({ id: c.id, label: catLabel(c.id) }))
     .sort((a, b) => a.label.localeCompare(b.label));
 
   const offers: PricingOffer[] = ((offerRows as PricingOfferRow[]) ?? []).map((o) => ({

@@ -10,7 +10,7 @@ const geistSans = Geist({
 const fraunces = Fraunces({
   variable: "--font-fraunces",
   subsets: ["latin"],
-  axes: ["SOFT", "WONK", "opsz"],
+  axes: ["WONK", "opsz"],
 });
 
 export const metadata: Metadata = {

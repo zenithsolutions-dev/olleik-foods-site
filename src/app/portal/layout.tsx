@@ -14,8 +14,7 @@ export const metadata = {
 export default async function PortalLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
-  const customer = await requireCustomer();
-  const business = await getBusinessIdentity();
+  const [customer, business] = await Promise.all([requireCustomer(), getBusinessIdentity()]);
 
   return (
     <CartProvider>

@@ -3,6 +3,7 @@
 import { getAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/admin/require-admin";
 import { guardAction } from "@/lib/admin/action-guard";
+import { fetchProductCounts } from "@/lib/admin/products-data";
 import { zonedDayStartUTC } from "@/lib/dates";
 
 // CP-3d admin change-signature polls (approved spec). These return a few
@@ -65,12 +66,12 @@ export async function pollAdminDashboardSignature(): Promise<DashboardSignatureR
     // CP-4: the fingerprint EXTENDS the CP-3d one (no second mechanism) with
     // today's order rows (bounded by one Toronto business day — the same
     // window the dashboard renders), the currently-expiring-soon offer ids,
-    // and the products/costs pair behind the no-cost count. Still a few
-    // bytes on the wire: everything is hashed server-side.
+    // and the no-cost product count. Still a few bytes on the wire:
+    // everything is hashed server-side.
     const todayStart = zonedDayStartUTC(new Date()).toISOString();
     const soonCutoff = new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString();
     const nowIso = new Date().toISOString();
-    const [ordersRes, invRes, leadsRes, todayRes, offersRes, prodRes, costRes] =
+    const [ordersRes, invRes, leadsRes, todayRes, offersRes, productCounts] =
       await Promise.all([
         admin.from("orders").select("id", { count: "exact", head: true }).eq("status", "new"),
         admin.from("product_inventory").select("product_id, stock_qty, low_stock_threshold"),
@@ -85,8 +86,7 @@ export async function pollAdminDashboardSignature(): Promise<DashboardSignatureR
           .eq("is_active", true)
           .gt("ends_at", nowIso)
           .lte("ends_at", soonCutoff),
-        admin.from("products").select("id").eq("is_active", true),
-        admin.from("product_costs").select("product_id"),
+        fetchProductCounts(),
       ]);
     if (ordersRes.error && ordersRes.error.code !== "42P01") {
       console.error("[admin] dashboard poll failed:", ordersRes.error.message);
@@ -106,12 +106,6 @@ export async function pollAdminDashboardSignature(): Promise<DashboardSignatureR
       .sort()
       .join("|");
     const soon = (((offersRes.data as { id: string }[]) ?? [])).map((o) => o.id).sort().join(",");
-    const costed = new Set(
-      (((costRes.data as { product_id: string }[]) ?? [])).map((r) => r.product_id),
-    );
-    const missingCost = (((prodRes.data as { id: string }[]) ?? [])).filter(
-      (p) => !costed.has(p.id),
-    ).length;
 
     // CP-8b: the fingerprint EXTENDS again (still ONE mechanism) with the
     // 30-day gone-quiet count — the one new dashboard figure that can change
@@ -136,7 +130,7 @@ export async function pollAdminDashboardSignature(): Promise<DashboardSignatureR
     return {
       ok: true,
       signature: hash(
-        `o${ordersRes.count ?? 0}|l${leadsRes.count ?? 0}|${low}|t${hash(today)}|s${soon}|m${missingCost}|${quiet}`,
+        `o${ordersRes.count ?? 0}|l${leadsRes.count ?? 0}|${low}|t${hash(today)}|s${soon}|m${productCounts.activeWithoutCost}|${quiet}`,
       ),
     };
   });

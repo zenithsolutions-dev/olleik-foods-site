@@ -46,10 +46,8 @@ export type PublicCategory = {
   children: PublicSubcategory[];
 };
 
-export type PublicCatalog = {
-  categories: PublicCategory[]; // ALL categories, including empty ones
-  live: boolean;
-};
+// What a category tile (home page, /catalog) needs.
+export type CategoryTile = Pick<PublicCategory, "id" | "slug" | "name" | "description">;
 
 type CatRow = { id: string; name: string; description: string | null; parent_id: string | null };
 type ProdRow = {
@@ -120,44 +118,61 @@ function buildFromSeed(): PublicCategory[] {
   return group(cats, prods);
 }
 
-export async function fetchPublicCatalog(): Promise<PublicCatalog> {
-  const admin = getAdminClient();
-  if (!admin) return { categories: buildFromSeed(), live: false };
-
-  const [
-    { data: cats, error: catErr },
-    { data: prods, error: prodErr },
-  ] = await Promise.all([
-    admin.from("categories").select(CATEGORY_COLUMNS).order("name", { ascending: true }),
-    admin
-      .from("products")
-      .select(PRODUCT_COLUMNS)
-      .eq("is_active", true)
-      .order("name", { ascending: true }),
-  ]);
-
-  if (catErr || prodErr) {
-    console.error(
-      "[catalog] failed to load public catalog:",
-      catErr?.message ?? prodErr?.message,
-    );
-    return { categories: [], live: true };
-  }
-
-  return { categories: group(cats as CatRow[], prods as ProdRow[]), live: true };
-}
-
 /** TOP-LEVEL categories with at least one active product (own or in a child) —
  *  for the index/homepage tiles. Subcategories don't get their own tiles; their
- *  products roll up into the parent (D4). */
-export function visibleCategories(catalog: PublicCatalog): PublicCategory[] {
-  return catalog.categories.filter((c) => !c.parentId && c.products.length > 0);
+ *  products roll up into the parent (D4). Asks for one product id per category,
+ *  never the whole product table. */
+export async function fetchCategoryTiles(): Promise<CategoryTile[]> {
+  const admin = getAdminClient();
+  if (!admin) return buildFromSeed().filter((c) => !c.parentId && c.products.length > 0);
+
+  const { data, error } = await admin
+    .from("categories")
+    .select(`${CATEGORY_COLUMNS}, products(id)`)
+    .eq("products.is_active", true)
+    .limit(1, { referencedTable: "products" })
+    .order("name", { ascending: true });
+  if (error) {
+    console.error("[catalog] failed to load category tiles:", error.message);
+    return [];
+  }
+
+  const cats = data as unknown as (CatRow & { products: { id: string }[] })[];
+  const stocked = new Set(cats.filter((c) => c.products.length > 0).flatMap((c) => [c.id, c.parent_id]));
+  return cats
+    .filter((c) => !c.parent_id && stocked.has(c.id))
+    .map((c) => ({ id: c.id, slug: slugify(c.name), name: c.name, description: c.description }));
 }
 
-/** Resolve a slug to a category, including real-but-empty ones (for the detail page). */
-export function findCategoryBySlug(
-  catalog: PublicCatalog,
-  slug: string,
-): PublicCategory | undefined {
-  return catalog.categories.find((c) => c.slug === slug);
+/** One category by slug with its own and its children's products, including
+ *  real-but-empty ones (for the detail page). Undefined = unknown slug.
+ *  shortcut: one category lists at most the API's row cap (1,000 by default);
+ *  page the list if a single category ever gets that big. */
+export async function fetchPublicCategory(slug: string): Promise<PublicCategory | undefined> {
+  const admin = getAdminClient();
+  if (!admin) return buildFromSeed().find((c) => c.slug === slug);
+
+  const { data: cats, error: catErr } = await admin
+    .from("categories")
+    .select(CATEGORY_COLUMNS)
+    .order("name", { ascending: true });
+  if (catErr) {
+    console.error("[catalog] failed to load public catalog:", catErr.message);
+    return undefined;
+  }
+  const category = (cats as CatRow[]).find((c) => slugify(c.name) === slug);
+  if (!category) return undefined;
+
+  const tree = (cats as CatRow[]).filter((c) => c.id === category.id || c.parent_id === category.id);
+  const { data: prods, error: prodErr } = await admin
+    .from("products")
+    .select(PRODUCT_COLUMNS)
+    .eq("is_active", true)
+    .in("category_id", tree.map((c) => c.id))
+    .order("name", { ascending: true });
+  if (prodErr) {
+    console.error("[catalog] failed to load public catalog:", prodErr.message);
+    return undefined;
+  }
+  return group(tree, prods as ProdRow[]).find((c) => c.id === category.id);
 }

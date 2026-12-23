@@ -2,19 +2,14 @@ import Image from "next/image";
 import Link from "next/link";
 import { getCategoryChrome } from "@/lib/catalog";
 import { HomeSpecials } from "@/components/specials/home-specials";
-import {
-  fetchPublicCatalog,
-  visibleCategories,
-  type PublicCategory,
-} from "@/lib/catalog-data";
+import { fetchCategoryTiles, type CategoryTile } from "@/lib/catalog-data";
 
 // The Categories section reads live data; render dynamically so it reflects
 // admin changes (matches the /catalog routes).
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
-  const catalog = await fetchPublicCatalog();
-  const categories = visibleCategories(catalog);
+  const categories = await fetchCategoryTiles();
 
   return (
     <>
@@ -427,7 +422,7 @@ function WhyUs() {
 
 /* ---------------- CATEGORIES ---------------- */
 
-function Categories({ categories }: { categories: PublicCategory[] }) {
+function Categories({ categories }: { categories: CategoryTile[] }) {
   if (categories.length === 0) return null;
   // Show up to 6 categories on the homepage; the full set lives on /catalog.
   const cats = categories.slice(0, 6);

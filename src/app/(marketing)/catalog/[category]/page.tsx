@@ -3,11 +3,7 @@ import Image from "next/image";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { getCategoryChrome } from "@/lib/catalog";
-import {
-  fetchPublicCatalog,
-  findCategoryBySlug,
-  type PublicProduct,
-} from "@/lib/catalog-data";
+import { fetchPublicCategory, type PublicProduct } from "@/lib/catalog-data";
 
 // Live, price-free read on every request.
 export const dynamic = "force-dynamic";
@@ -18,8 +14,7 @@ export async function generateMetadata({
   params: Promise<{ category: string }>;
 }): Promise<Metadata> {
   const { category } = await params;
-  const catalog = await fetchPublicCatalog();
-  const data = findCategoryBySlug(catalog, category);
+  const data = await fetchPublicCategory(category);
   if (!data) return { title: "Catalog | Olleik Foods" };
   const chrome = getCategoryChrome(data.slug);
   const desc = data.description ?? chrome.blurb ?? "";
@@ -35,8 +30,7 @@ export default async function CategoryPage({
   params: Promise<{ category: string }>;
 }) {
   const { category } = await params;
-  const catalog = await fetchPublicCatalog();
-  const data = findCategoryBySlug(catalog, category);
+  const data = await fetchPublicCategory(category);
   if (!data) notFound(); // unknown slug → 404; real-but-empty falls through to empty state
 
   const chrome = getCategoryChrome(data.slug);

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useAdmin, formatMoney } from "@/lib/admin/store";
-import type { Customer, Lead, LeadStatus, Product } from "@/lib/admin/types";
+import type { Lead, LeadStatus } from "@/lib/admin/types";
 import type { LowStockItem } from "@/lib/admin/inventory-data";
 import type { DashboardStats } from "@/lib/admin/dashboard-data";
 import type { ProductRankRow } from "@/lib/admin/analytics-math";
@@ -22,9 +22,10 @@ import { BUSINESS_TIME_ZONE } from "@/lib/dates";
 // The "Avg. list price" vanity card is deleted (approved D-D4).
 
 export function DashboardClient({
-  leads,
-  products,
-  customers,
+  recentLeads,
+  newLeads,
+  productCounts,
+  customerCounts,
   live,
   lowStock,
   stats,
@@ -37,9 +38,11 @@ export function DashboardClient({
   showCosts,
 }: {
   showCosts: boolean; // false for non-owner admins: no cost/profit UI
-  leads: Lead[];
-  products: Product[];
-  customers: Customer[];
+  // Figures only: this is a client component, so whatever it receives is sent to the browser.
+  recentLeads: Lead[];
+  newLeads: number;
+  productCounts: { total: number; active: number };
+  customerCounts: { total: number; active: number }; // archived excluded
   live: boolean;
   lowStock: LowStockItem[];
   stats: DashboardStats;
@@ -53,11 +56,6 @@ export function DashboardClient({
   inactiveCount: number;
 }) {
   const { reset } = useAdmin();
-
-  const activeProducts = products.filter((p) => p.isActive).length;
-  const visibleCustomers = customers.filter((c) => c.status !== "archived");
-  const activeCustomers = visibleCustomers.filter((c) => c.status === "active").length;
-  const newLeads = leads.filter((l) => l.status === "new").length;
 
   const t = stats.today;
   const isToday = stats.periodPreset === "today";
@@ -318,11 +316,11 @@ export function DashboardClient({
         <section className="rounded-2xl border border-[var(--border)] bg-surface p-6">
           <h2 className="font-display text-lg font-semibold text-brand-deep">Recent leads</h2>
           <p className="mt-1 text-xs text-muted">From the public /apply form.</p>
-          {leads.length === 0 ? (
+          {recentLeads.length === 0 ? (
             <p className="mt-4 text-sm text-muted">No leads yet.</p>
           ) : (
             <ul className="mt-4 divide-y divide-[var(--border)]">
-              {leads.slice(0, 5).map((l) => (
+              {recentLeads.map((l) => (
                 <li key={l.id} className="flex items-center justify-between gap-4 py-3 text-sm">
                   <div className="min-w-0 flex-1">
                     <p className="font-medium text-foreground">{l.businessName}</p>
@@ -355,12 +353,12 @@ export function DashboardClient({
           <QuickLink
             href="/admin/products"
             label="Products"
-            sub={`${activeProducts} active of ${products.length}`}
+            sub={`${productCounts.active} active of ${productCounts.total}`}
           />
           <QuickLink
             href="/admin/customers"
             label="Customers"
-            sub={`${activeCustomers} active of ${visibleCustomers.length}`}
+            sub={`${customerCounts.active} active of ${customerCounts.total}`}
           />
           <QuickLink href="/admin/assign" label="Assign products" sub="catalogs & pricing" />
           <QuickLink href="/admin/pricing" label="Pricing" sub="rules & autopilot" />

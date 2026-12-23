@@ -2,7 +2,7 @@ import Link from "next/link";
 import Image from "next/image";
 import type { Metadata } from "next";
 import { getCategoryChrome } from "@/lib/catalog";
-import { fetchPublicCatalog, visibleCategories } from "@/lib/catalog-data";
+import { fetchCategoryTiles } from "@/lib/catalog-data";
 
 export const metadata: Metadata = {
   title: "Catalog | Olleik Foods Wholesale Categories",
@@ -15,8 +15,7 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function CatalogPage() {
-  const catalog = await fetchPublicCatalog();
-  const categories = visibleCategories(catalog);
+  const categories = await fetchCategoryTiles();
 
   return (
     <>
