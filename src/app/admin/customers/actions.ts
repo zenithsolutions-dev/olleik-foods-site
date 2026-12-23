@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAdminClient } from "@/lib/supabase/admin";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { duplicateMessageFor } from "@/lib/duplicates/load-accounts";
 import { requireAdmin } from "@/lib/admin/require-admin";
 import { guardAction } from "@/lib/admin/action-guard";
@@ -39,18 +40,19 @@ type PricingCtx = {
   productInfo: Map<string, { listPriceCents: number; categoryId: string | null }>;
 };
 
-async function loadPricingCtx(
-  admin: SupabaseClient,
-  productIds: string[],
-): Promise<PricingCtx> {
-  const [{ data: prodRows }, { data: catRows }, { data: costRows }, { rules }] = await Promise.all([
-    productIds.length
-      ? admin.from("products").select("id, list_price_cents, category_id").in("id", productIds)
-      : Promise.resolve({ data: [] as never[] }),
+async function loadPricingCtx(admin: SupabaseClient): Promise<PricingCtx> {
+  const [{ data: prodRows, error: prodErr }, { data: catRows }, { data: costRows }, { rules }] = await Promise.all([
+    fetchAllRows((from, to) =>
+      admin.from("products").select("id, list_price_cents, category_id").order("id").range(from, to),
+    ),
     admin.from("categories").select("id, parent_id"),
-    admin.from("product_costs").select("product_id, cost_cents"),
+    fetchAllRows((from, to) =>
+      admin.from("product_costs").select("product_id, cost_cents").order("product_id").range(from, to),
+    ),
     fetchPricingRules(),
   ]);
+  // Going on without them would store list price for everything being priced.
+  if (prodErr) throw new Error(`pricing product read failed: ${prodErr.message}`);
   return {
     idx: indexRules(rules),
     costs: new Map(
@@ -656,7 +658,7 @@ export async function assignProducts(
   const admin = getAdminClient();
   if (!admin) return { ok: false, message: "Supabase is not configured." };
 
-  const ctx = await loadPricingCtx(admin, productIds);
+  const ctx = await loadPricingCtx(admin);
   const priced = productIds
     .map((productId) => ({ productId, r: priceViaRules(ctx, customerId, productId) }))
     .filter((x): x is { productId: string; r: NonNullable<ReturnType<typeof priceViaRules>> } => x.r != null);
@@ -789,10 +791,14 @@ export async function copyCatalogFromCustomer(
   if (!admin) return { ok: false, message: "Supabase is not configured." };
 
   // Source assignments joined to product activity — skip inactive/deleted.
-  const { data: srcRows, error: srcErr } = await admin
-    .from("customer_products")
-    .select("product_id, price_cents, products(is_active)")
-    .eq("customer_id", sourceCustomerId);
+  const { data: srcRows, error: srcErr } = await fetchAllRows((from, to) =>
+    admin
+      .from("customer_products")
+      .select("product_id, price_cents, products(is_active)")
+      .eq("customer_id", sourceCustomerId)
+      .order("product_id")
+      .range(from, to),
+  );
   if (srcErr) {
     console.error("[admin] copy catalog: read source failed:", srcErr.message);
     return { ok: false, message: "Could not read the source customer's catalog." };
@@ -811,7 +817,7 @@ export async function copyCatalogFromCustomer(
   // source price verbatim. Meta records which, so recompute protects copies.
   const ctx =
     options.prices === "list"
-      ? await loadPricingCtx(admin, eligible.map((r) => r.product_id))
+      ? await loadPricingCtx(admin)
       : null;
 
   const mapRow = (r: SrcRow) => {
@@ -869,10 +875,14 @@ export async function copyCatalogFromCustomer(
 
   // Merge: only add products the target doesn't already have (existing rows and
   // their prices are preserved). Compute the new set for an accurate count.
-  const { data: tgtRows, error: tgtErr } = await admin
-    .from("customer_products")
-    .select("product_id")
-    .eq("customer_id", targetCustomerId);
+  const { data: tgtRows, error: tgtErr } = await fetchAllRows((from, to) =>
+    admin
+      .from("customer_products")
+      .select("product_id")
+      .eq("customer_id", targetCustomerId)
+      .order("product_id")
+      .range(from, to),
+  );
   if (tgtErr) {
     console.error("[admin] copy catalog: read target failed:", tgtErr.message);
     return { ok: false, message: "Could not read the target customer's catalog." };
@@ -939,7 +949,7 @@ export async function bulkUpdateCustomerPrices(
   } else if (op.kind === "clear") {
     // D3: reprice via the waterfall (margin rules); rows where only the list
     // price applies store null (inherit list) and drop their provenance.
-    const ctx = await loadPricingCtx(admin, productIds);
+    const ctx = await loadPricingCtx(admin);
     const priced = productIds
       .map((product_id) => ({ product_id, r: priceViaRules(ctx, customerId, product_id) }))
       .filter((x): x is { product_id: string; r: NonNullable<ReturnType<typeof priceViaRules>> } => x.r != null);

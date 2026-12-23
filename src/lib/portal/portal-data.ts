@@ -137,7 +137,6 @@ export async function fetchMyCatalogPage(opts: {
   // First pass with the requested page; the count comes back with it, so an
   // out-of-range page can be clamped and re-fetched once. Everything that does
   // not depend on which products are on the page is read at the same time:
-  //  - the caller's own assignments (RLS: own rows only) for badge + price
   //  - category taxonomy for labels, each with one visible product id (if any)
   //    to say whether it belongs in the filter dropdown
   //  - the caller's own active offers
@@ -145,12 +144,10 @@ export async function fetchMyCatalogPage(opts: {
   let from = (requested - 1) * PORTAL_PAGE_SIZE;
   const [
     first,
-    { data: cpRows, error: cpErr },
     { data: cats },
     { data: offerRows, error: offerErr },
   ] = await Promise.all([
     buildQuery(from, from + PORTAL_PAGE_SIZE - 1),
-    supabase.from("customer_products").select("product_id, price_cents"),
     supabase
       .from("categories")
       .select("id, name, parent_id, products(id)")
@@ -176,7 +173,6 @@ export async function fetchMyCatalogPage(opts: {
     rows = retry.data ?? [];
   }
 
-  if (cpErr) console.error("[portal] assignments read failed:", cpErr.message);
   // Offers are non-fatal: if the read fails, prices simply fall back to effective.
   if (offerErr) console.error("[portal] offers read failed:", offerErr.message);
 
@@ -184,13 +180,17 @@ export async function fetchMyCatalogPage(opts: {
   // a column that may not exist yet (pre-0010 the 42703 here just means
   // everything is available). Session client: RLS-visible rows only.
   const unavailable = new Set<string>();
+  // The caller's own assignments (RLS: own rows only) for the products on this page: badge + price.
+  let cpRows: { product_id: string; price_cents: number | null }[] = [];
   {
     const pageIds = (((rows as ProductRow[] | null) ?? [])).map((p) => p.id);
     if (pageIds.length > 0) {
-      const { data: availRows, error: availErr } = await supabase
-        .from("products")
-        .select("id, is_available")
-        .in("id", pageIds);
+      const [{ data: availRows, error: availErr }, { data: cpData, error: cpErr }] = await Promise.all([
+        supabase.from("products").select("id, is_available").in("id", pageIds),
+        supabase.from("customer_products").select("product_id, price_cents").in("product_id", pageIds),
+      ]);
+      if (cpErr) console.error("[portal] assignments read failed:", cpErr.message);
+      cpRows = cpData ?? [];
       if (availErr) {
         if (availErr.code !== "42703")
           console.error("[portal] availability read failed:", availErr.message);
@@ -201,12 +201,7 @@ export async function fetchMyCatalogPage(opts: {
     }
   }
 
-  const myPrices = new Map(
-    (((cpRows as { product_id: string; price_cents: number | null }[]) ?? [])).map((r) => [
-      r.product_id,
-      r.price_cents,
-    ]),
-  );
+  const myPrices = new Map(cpRows.map((r) => [r.product_id, r.price_cents]));
 
   type CatMeta = { id: string; name: string; parent_id: string | null; products: { id: string }[] };
   const catMeta = new Map(((cats as CatMeta[] | null) ?? []).map((c) => [c.id, c]));

@@ -1,5 +1,6 @@
 import "server-only";
 import { getAdminClient } from "@/lib/supabase/admin";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import type { Product, ProductUnit } from "./types";
 import { SEED_DATA } from "./mock-data";
 
@@ -30,19 +31,23 @@ export async function fetchAdminProducts(): Promise<AdminProducts> {
     return { products: SEED_DATA.products, live: false };
   }
 
-  const { data, error } = await admin
-    .from("products")
-    .select(
-      "id, sku, name, description, category_id, unit, unit_size, list_price_cents, image_url, is_active, created_at",
-    )
-    .order("name", { ascending: true });
+  const { data, error } = await fetchAllRows<ProductRow>((from, to) =>
+    admin
+      .from("products")
+      .select(
+        "id, sku, name, description, category_id, unit, unit_size, list_price_cents, image_url, is_active, created_at",
+      )
+      .order("name", { ascending: true })
+      .order("id")
+      .range(from, to),
+  );
 
   if (error) {
     console.error("[admin] failed to load products:", error.message);
     return { products: [], live: true };
   }
 
-  const products: Product[] = (data as ProductRow[]).map((r) => ({
+  const products: Product[] = (data ?? []).map((r) => ({
     id: r.id,
     sku: r.sku,
     name: r.name,

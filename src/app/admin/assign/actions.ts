@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getAdminClient } from "@/lib/supabase/admin";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { requireOwner } from "@/lib/admin/require-admin";
 import { guardAction } from "@/lib/admin/action-guard";
 import { indexRules, resolveWithIndex } from "@/lib/admin/pricing-engine";
@@ -43,13 +44,20 @@ export async function bulkAssignToCustomers(input: {
   ] = await Promise.all([
     admin.from("products").select("id, list_price_cents, category_id").in("id", input.productIds),
     admin.from("categories").select("id, parent_id"),
-    admin.from("product_costs").select("product_id, cost_cents"),
+    fetchAllRows((from, to) =>
+      admin.from("product_costs").select("product_id, cost_cents").order("product_id").range(from, to),
+    ),
     fetchPricingRules(),
-    admin
-      .from("customer_products")
-      .select("customer_id, product_id")
-      .in("customer_id", input.customerIds)
-      .in("product_id", input.productIds),
+    fetchAllRows((from, to) =>
+      admin
+        .from("customer_products")
+        .select("customer_id, product_id")
+        .in("customer_id", input.customerIds)
+        .in("product_id", input.productIds)
+        .order("customer_id")
+        .order("product_id")
+        .range(from, to),
+    ),
   ]);
   if (prodErr || exErr) {
     console.error("[admin] bulk assign read failed:", prodErr?.message ?? exErr?.message);

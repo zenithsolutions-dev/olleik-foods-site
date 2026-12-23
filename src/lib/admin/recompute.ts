@@ -6,6 +6,7 @@ import {
   type ResolvedPrice,
 } from "@/lib/admin/pricing-engine";
 import { fetchPricingRules, isManualPrice } from "@/lib/admin/pricing-data";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 
 // Recompute core — shared by the manual Recompute tool (preview/apply) and the
 // CP-1 autopilot that runs inside every cost/rule/product mutation.
@@ -55,43 +56,47 @@ export async function computeRecomputeRows(
   scope: RecomputeScope,
   includeManual: boolean,
 ): Promise<{ rows: RecomputeRow[] } | { error: string }> {
-  // Category scope needs the product-id set first (own + children).
-  let productFilter: string[] | null = null;
+  // Category scope covers the category and its children.
+  let categoryFilter: string[] | null = null;
   if (scope.kind === "category") {
     const { data: cats, error: catErr } = await admin
       .from("categories")
       .select("id")
       .or(`id.eq.${scope.categoryId},parent_id.eq.${scope.categoryId}`);
     if (catErr) return { error: "Could not resolve the category." };
-    const catIds = (cats ?? []).map((c: { id: string }) => c.id);
-    const { data: prods, error: prodErr } = await admin
-      .from("products")
-      .select("id")
-      .in("category_id", catIds);
-    if (prodErr) return { error: "Could not resolve the category's products." };
-    productFilter = (prods ?? []).map((p: { id: string }) => p.id);
-    if (productFilter.length === 0) return { rows: [] };
+    categoryFilter = (cats ?? []).map((c: { id: string }) => c.id);
   }
-  if (scope.kind === "product") productFilter = [scope.productId];
 
-  let query = admin
-    .from("customer_products")
-    .select(
-      "customer_id, product_id, price_cents, customers(business_name), products(name, list_price_cents, category_id)",
-    );
-  if (scope.kind === "customer") query = query.eq("customer_id", scope.customerId);
-  if (productFilter) query = query.in("product_id", productFilter);
-  const { data: cpRows, error: cpErr } = await query;
+  const { data: cpRows, error: cpErr } = await fetchAllRows<AffectedRow>((from, to) => {
+    let query = admin
+      .from("customer_products")
+      .select(
+        "customer_id, product_id, price_cents, customers(business_name), products!inner(name, list_price_cents, category_id)",
+      );
+    if (scope.kind === "customer") query = query.eq("customer_id", scope.customerId);
+    if (scope.kind === "product") query = query.eq("product_id", scope.productId);
+    if (categoryFilter) query = query.in("products.category_id", categoryFilter);
+    return query.order("customer_id").order("product_id").range(from, to);
+  });
   if (cpErr) {
     console.error("[admin] recompute read failed:", cpErr.code ?? cpErr.message);
     return { error: "Could not read the assignments to recompute." };
   }
 
   const [{ data: costRows }, { rules }, { data: catRows }, { data: metaRows }] = await Promise.all([
-    admin.from("product_costs").select("product_id, cost_cents"),
+    fetchAllRows((from, to) =>
+      admin.from("product_costs").select("product_id, cost_cents").order("product_id").range(from, to),
+    ),
     fetchPricingRules(),
     admin.from("categories").select("id, parent_id"),
-    admin.from("customer_product_pricing_meta").select("customer_id, product_id, price_source"),
+    fetchAllRows((from, to) =>
+      admin
+        .from("customer_product_pricing_meta")
+        .select("customer_id, product_id, price_source")
+        .order("customer_id")
+        .order("product_id")
+        .range(from, to),
+    ),
   ]);
 
   const costs = new Map(
@@ -112,7 +117,7 @@ export async function computeRecomputeRows(
   const idx = indexRules(rules);
 
   const rows: RecomputeRow[] = [];
-  for (const r of (cpRows as unknown as AffectedRow[]) ?? []) {
+  for (const r of cpRows ?? []) {
     if (!r.products) continue;
     const metaSource = metaMap.get(metaKey(r.customer_id, r.product_id));
     const manual = metaSource

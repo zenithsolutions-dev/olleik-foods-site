@@ -1,5 +1,6 @@
 import "server-only";
 import { getAdminClient } from "@/lib/supabase/admin";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import type {
   Customer,
   CustomerStatus,
@@ -207,15 +208,19 @@ export async function fetchAdminCustomer(
 
   // Assigned products joined to their product fields (admin view — prices are
   // expected here). Absent row = product hidden from the customer.
-  const { data: cpRows, error: cpErr } = await admin
-    .from("customer_products")
-    .select(
-      "product_id, price_cents, products(name, sku, unit, unit_size, list_price_cents, category_id, is_active)",
-    )
-    .eq("customer_id", id);
+  const { data: cpRows, error: cpErr } = await fetchAllRows<CpJoinRow>((from, to) =>
+    admin
+      .from("customer_products")
+      .select(
+        "product_id, price_cents, products(name, sku, unit, unit_size, list_price_cents, category_id, is_active)",
+      )
+      .eq("customer_id", id)
+      .order("product_id")
+      .range(from, to),
+  );
   if (cpErr) console.error("[admin] failed to load customer_products:", cpErr.message);
 
-  const assigned: AssignedProduct[] = ((cpRows as unknown as CpJoinRow[]) ?? [])
+  const assigned: AssignedProduct[] = (cpRows ?? [])
     .filter((r) => r.products)
     .map((r) => ({
       productId: r.product_id,

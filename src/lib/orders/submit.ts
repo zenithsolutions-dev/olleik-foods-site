@@ -139,7 +139,7 @@ export async function resolveCartPricing(lines: CartLineInput[]): Promise<CartPr
   const supabase = await createSupabaseServerClient();
   const ids = lines.map((l) => l.productId);
 
-  const [{ data: prodRows, error: prodErr }, { data: cpRows }, { data: offerRows }] =
+  const [{ data: prodRows, error: prodErr }, { data: cpRows, error: cpErr }, { data: offerRows }] =
     await Promise.all([
       // RLS: only products visible under the caller's CP-2 mode come back.
       supabase
@@ -147,13 +147,15 @@ export async function resolveCartPricing(lines: CartLineInput[]): Promise<CartPr
         .select("id, name, sku, unit, unit_size, list_price_cents, image_url")
         .in("id", ids)
         .eq("is_active", true),
-      supabase.from("customer_products").select("product_id, price_cents"),
+      supabase.from("customer_products").select("product_id, price_cents").in("product_id", ids),
       supabase
         .from("customer_offers")
         .select("title, product_id, discount_kind, discount_value, starts_at, ends_at, is_active")
         .eq("is_active", true),
     ]);
   if (prodErr) throw new Error(`cart product read failed: ${prodErr.message}`);
+  // Without this the customer would be charged list price for their special-priced products.
+  if (cpErr) throw new Error(`cart price read failed: ${cpErr.message}`);
 
   // CP-3b availability — a SEPARATE tolerant query (pre-0010 the products
   // table has no is_available column; 42703 there just means everything is

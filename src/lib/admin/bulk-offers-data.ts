@@ -1,5 +1,6 @@
 import "server-only";
 import { getAdminClient } from "@/lib/supabase/admin";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import type { OfferDiscountKind } from "@/lib/admin/types";
 import type { BulkCustomerInput } from "@/lib/admin/bulk-offers";
 
@@ -22,15 +23,31 @@ export async function fetchBulkTargets(): Promise<{
   const cutoff90 = new Date(Date.now() - 90 * 24 * 3600_000).toISOString();
   const [custRes, ordersRes, cpRes, offersRes] = await Promise.all([
     admin.from("customers").select("id, business_name, status").order("business_name"),
-    admin.from("orders").select("customer_id, created_at").gte("created_at", cutoff90),
-    admin
-      .from("customer_products")
-      .select("customer_id, product_id, price_cents, products(name, list_price_cents, is_active)"),
-    admin
-      .from("customer_offers")
-      .select(
-        "customer_id, template_id, is_active, starts_at, ends_at, product_id, discount_kind, discount_value",
-      ),
+    fetchAllRows((from, to) =>
+      admin
+        .from("orders")
+        .select("customer_id, created_at")
+        .gte("created_at", cutoff90)
+        .order("id")
+        .range(from, to),
+    ),
+    fetchAllRows((from, to) =>
+      admin
+        .from("customer_products")
+        .select("customer_id, product_id, price_cents, products(name, list_price_cents, is_active)")
+        .order("customer_id")
+        .order("product_id")
+        .range(from, to),
+    ),
+    fetchAllRows((from, to) =>
+      admin
+        .from("customer_offers")
+        .select(
+          "customer_id, template_id, is_active, starts_at, ends_at, product_id, discount_kind, discount_value",
+        )
+        .order("id")
+        .range(from, to),
+    ),
   ]);
 
   if (custRes.error) {
