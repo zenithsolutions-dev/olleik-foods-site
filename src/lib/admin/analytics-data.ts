@@ -1,5 +1,6 @@
 import "server-only";
 import { getAdminClient } from "@/lib/supabase/admin";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { REVENUE_STATUSES } from "./dashboard-math";
 import { bucketKeyFor, bucketOrdersFallback } from "./analytics-buckets";
 import type { CustomerSales, ProductSales } from "./analytics-math";
@@ -32,10 +33,12 @@ export async function fetchProductSales(range: {
   const admin = getAdminClient();
   if (!admin) return { rows: [], source: "fallback", truncated: false };
 
-  const { data, error } = await admin.rpc("analytics_product_sales", {
-    p_start: range.startISO,
-    p_end: range.endISO,
-  });
+  const { data, error } = await fetchAllRows((from, to) =>
+    admin
+      .rpc("analytics_product_sales", { p_start: range.startISO, p_end: range.endISO })
+      .order("product_id")
+      .range(from, to),
+  );
   if (!error) {
     type Row = {
       product_id: string;
@@ -138,9 +141,9 @@ export async function fetchCustomerSales(range: {
   if (!admin) return { rows: [], source: "fallback", truncated: false };
 
   // Names/status come from customers regardless of path (the RPC returns ids).
-  const { data: custRows, error: custErr } = await admin
-    .from("customers")
-    .select("id, business_name, status");
+  const { data: custRows, error: custErr } = await fetchAllRows((from, to) =>
+    admin.from("customers").select("id, business_name, status").order("id").range(from, to),
+  );
   if (custErr) {
     console.error("[admin] analytics customers read failed:", custErr.message);
     return { rows: [], source: "fallback", truncated: false };
@@ -152,10 +155,12 @@ export async function fetchCustomerSales(range: {
     ]),
   );
 
-  const { data, error } = await admin.rpc("analytics_customer_sales", {
-    p_start: range.startISO,
-    p_end: range.endISO,
-  });
+  const { data, error } = await fetchAllRows((from, to) =>
+    admin
+      .rpc("analytics_customer_sales", { p_start: range.startISO, p_end: range.endISO })
+      .order("customer_id")
+      .range(from, to),
+  );
   if (!error) {
     type Row = { customer_id: string; orders_count: number; revenue_cents: number; last_order_at: string | null };
     return {

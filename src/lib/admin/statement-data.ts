@@ -1,5 +1,6 @@
 import "server-only";
 import { getAdminClient } from "@/lib/supabase/admin";
+import { fetchOrderRows } from "@/lib/supabase/fetch-all";
 import {
   MAX_STATEMENT_ORDERS,
   type InternalOrderInput,
@@ -107,19 +108,18 @@ async function readStatement(
   const costKey = (orderId: string, productId: string) => `${orderId}:${productId}`;
   const costs = new Map<string, number | null>();
   if (includeCosts && orderIds.length > 0) {
-    const { data: costRows, error: costErr } = await admin
-      .from("order_item_costs")
-      .select("order_id, product_id, cost_cents")
-      .in("order_id", orderIds);
+    const { data: costRows, error: costErr } = await fetchOrderRows<{
+      order_id: string;
+      product_id: string;
+      cost_cents: number | null;
+    }>(admin, "order_item_costs", "order_id, product_id, cost_cents", orderIds);
     if (costErr) {
       // Missing costs degrade to "no cost recorded" — the internal copy warns
       // prominently rather than printing a confident false profit.
       if (costErr.code !== "42P01")
         console.error("[admin] statement costs read failed:", costErr.message);
     } else {
-      for (const c of (costRows as
-        | { order_id: string; product_id: string; cost_cents: number | null }[]
-        | null) ?? [])
+      for (const c of costRows ?? [])
         costs.set(costKey(c.order_id, c.product_id), c.cost_cents);
     }
   }
