@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAdminClient } from "@/lib/supabase/admin";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import type { VisibilityMode } from "./types";
 
 // CP-2 admin reads: a customer's visibility configuration plus the visible-
@@ -90,8 +91,17 @@ export async function computeVisibleCount(
 ): Promise<number> {
   const [{ data: prodRows, error: pErr }, { data: cpRows }, { data: allCats }] =
     await Promise.all([
-      admin.from("products").select("id, category_id").eq("is_active", true),
-      admin.from("customer_products").select("product_id").eq("customer_id", customerId),
+      fetchAllRows((from, to) =>
+        admin.from("products").select("id, category_id").eq("is_active", true).order("id").range(from, to),
+      ),
+      fetchAllRows((from, to) =>
+        admin
+          .from("customer_products")
+          .select("product_id")
+          .eq("customer_id", customerId)
+          .order("product_id")
+          .range(from, to),
+      ),
       admin.from("categories").select("id, parent_id"),
     ]);
   if (pErr) {

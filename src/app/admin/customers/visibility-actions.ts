@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getAdminClient } from "@/lib/supabase/admin";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { requireAdmin } from "@/lib/admin/require-admin";
 import { guardAction } from "@/lib/admin/action-guard";
 import { computeVisibleCount } from "@/lib/admin/visibility-data";
@@ -179,10 +180,14 @@ export async function setHiddenProducts(input: {
         .from("customer_visible_categories")
         .select("category_id")
         .eq("customer_id", input.customerId),
-      admin
-        .from("customer_products")
-        .select("product_id")
-        .eq("customer_id", input.customerId),
+      fetchAllRows((from, to) =>
+        admin
+          .from("customer_products")
+          .select("product_id")
+          .eq("customer_id", input.customerId)
+          .order("product_id")
+          .range(from, to),
+      ),
     ]);
     const mode = ((custRow?.visibility_mode as VisibilityMode | undefined) ?? "assigned");
     const visibleCount = await computeVisibleCount(admin, input.customerId, {
