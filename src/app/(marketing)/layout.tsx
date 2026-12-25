@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { subscribe } from "./subscribe-action";
 
 export default function MarketingLayout({
   children,
@@ -95,10 +96,12 @@ function SiteFooter() {
               runs.
             </p>
 
-            <form className="mt-7 flex max-w-sm gap-2" aria-label="Stay in the loop">
+            <form action={subscribe} className="mt-7 flex max-w-sm gap-2" aria-label="Stay in the loop">
               <input
                 type="email"
                 name="newsletter"
+                maxLength={200}
+                required
                 placeholder="your@business.com"
                 className="flex-1 rounded-full border border-white/15 bg-white/5 px-4 py-2.5 text-sm text-white placeholder-white/40 focus:border-accent focus:outline-none"
               />

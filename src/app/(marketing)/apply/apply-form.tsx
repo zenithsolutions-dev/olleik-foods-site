@@ -63,6 +63,7 @@ export default function ApplyForm() {
         <textarea
           id="notes"
           name="notes"
+          maxLength={5000}
           rows={4}
           className="mt-1.5 block w-full rounded-lg border border-[var(--border)] bg-white px-3 py-2.5 text-sm shadow-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
           placeholder="Hours, delivery windows, products you need, dietary requirements..."
@@ -111,6 +112,7 @@ function Field({
         id={name}
         name={name}
         type={type}
+        maxLength={200}
         required={required}
         className="mt-1.5 block w-full rounded-lg border border-[var(--border)] bg-white px-3 py-2.5 text-sm shadow-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
       />

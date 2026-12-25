@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { getAdminClient } from "@/lib/supabase/admin";
+import { formText, isFlooded } from "@/lib/public-form";
 
 export const metadata: Metadata = {
   title: "Become a Vendor | Supplier Partnerships — Olleik Foods",
@@ -14,16 +15,17 @@ export const metadata: Metadata = {
 async function submitVendor(formData: FormData) {
   "use server";
   const payload = {
-    company: String(formData.get("company") ?? "").trim(),
-    contact: String(formData.get("contact") ?? "").trim(),
-    email: String(formData.get("email") ?? "").trim(),
-    phone: String(formData.get("phone") ?? "").trim(),
-    categories: String(formData.get("categories") ?? "").trim(),
-    about: String(formData.get("about") ?? "").trim(),
+    company: formText(formData, "company"),
+    contact: formText(formData, "contact"),
+    email: formText(formData, "email"),
+    phone: formText(formData, "phone"),
+    categories: formText(formData, "categories"),
+    about: formText(formData, "about", 5000),
   };
 
   const admin = getAdminClient();
   if (admin) {
+    if (await isFlooded(admin, "vendor_submissions", "received_at")) redirect("/suppliers?error=1");
     const { error } = await admin.from("vendor_submissions").insert(payload);
     if (error) {
       // Surface a real failure instead of a false success (see /apply).
@@ -159,6 +161,7 @@ export default async function SuppliersPage({
               </span>
               <textarea
                 name="about"
+                maxLength={5000}
                 rows={5}
                 required
                 placeholder="What do you supply, where are you based, and what volumes can you support?"
@@ -211,6 +214,7 @@ function Field({
       <input
         type={type}
         name={name}
+        maxLength={200}
         required={required}
         className="mt-2 w-full rounded-xl border border-[var(--border-strong)] bg-white px-4 py-3 text-sm text-foreground placeholder-muted-soft focus:border-accent focus:outline-none"
       />
