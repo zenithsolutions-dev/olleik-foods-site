@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isAllowedAdmin } from "@/lib/admin/auth";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { duplicateMessageFor } from "@/lib/duplicates/load-accounts";
@@ -149,11 +150,15 @@ export type CustomerInput = {
   notes?: string;
 };
 
+// An admin's address must never become a customer login: its link would sign the holder in as that admin.
+const ADMIN_ADDRESS = "This email belongs to an admin of this site. Use another email for the customer.";
+
 function validateCustomer(input: CustomerInput): string | null {
   if (!input.businessName.trim()) return "Business name is required.";
   if (!input.contactName.trim()) return "Contact name is required.";
   if (!input.email.trim()) return "Email is required.";
   if (!input.phone.trim()) return "Phone is required.";
+  if (isAllowedAdmin(input.email.trim())) return ADMIN_ADDRESS;
   return null;
 }
 
@@ -214,13 +219,19 @@ export async function updateCustomer(
   const admin = getAdminClient();
   if (!admin) return { ok: false, message: "Supabase is not configured." };
 
-  const { error } = await admin.from("customers").update(toCustomerRow(input)).eq("id", id);
+  const { data: saved, error } = await admin
+    .from("customers")
+    .update(toCustomerRow(input))
+    .eq("id", id)
+    .select("user_id")
+    .maybeSingle();
   if (error) {
     console.error("[admin] update customer failed:", error.message);
     return { ok: false, message: "Could not update the customer. Please try again." };
   }
+  const problem = saved?.user_id ? await syncLogin(admin, id, saved.user_id, input.email.trim()) : null;
   revalidate(id);
-  return { ok: true };
+  return problem ? { ok: false, message: problem } : { ok: true };
 }
 
 // Soft-delete: archive. The row, its customer_products, and customer_offers are
@@ -276,6 +287,36 @@ async function findAuthUserIdByEmail(
   return match?.id ?? null;
 }
 
+// The login follows the customer's address: sign-in, invites and resets all go by it. Compared with the login
+// itself, so saving or inviting again also repairs a customer whose address was changed before this existed.
+// Returns what to tell the admin when the two still differ, null when they match.
+async function syncLogin(
+  admin: SupabaseClient,
+  customerId: string,
+  userId: string,
+  email: string,
+): Promise<string | null> {
+  const { data, error } = await admin.auth.admin.getUserById(userId);
+  if (error || !data.user) return "Could not check this customer's login. Please try again.";
+  const login = data.user.email ?? "";
+  if (login.toLowerCase() === email.toLowerCase()) return null;
+  if (isAllowedAdmin(login)) {
+    // Never rename an admin's login: let go of it.
+    await admin.from("customers").update({ user_id: null }).eq("id", customerId);
+    return "This customer was tied to an admin's login. That is undone: now send them a new invite.";
+  }
+  const { error: changeErr } = await admin.auth.admin.updateUserById(userId, { email, email_confirm: true });
+  if (!changeErr) return null;
+  console.error("[admin] change login email failed:", changeErr.message);
+  return `They still sign in with ${login}: the new address could not be set, it may belong to another login.`;
+}
+
+// One login serves one customer. A returning customer's login may still hang on their archived record: move it.
+async function linkLogin(admin: SupabaseClient, customerId: string, userId: string) {
+  await admin.from("customers").update({ user_id: null }).eq("user_id", userId).eq("status", "archived");
+  return admin.from("customers").update({ user_id: userId }).eq("id", customerId);
+}
+
 // Stamp when an invite was last generated/sent (drives the admin "Invited" badge).
 async function stampInvited(admin: SupabaseClient, customerId: string): Promise<void> {
   await admin.from("customers").update({ invited_at: new Date().toISOString() }).eq("id", customerId);
@@ -298,11 +339,14 @@ export async function inviteCustomerToPortal(customerId: string): Promise<Invite
   if (cErr || !cust) return { ok: false, message: "Customer not found." };
 
   const email = cust.email as string;
+  if (isAllowedAdmin(email)) return { ok: false, message: ADMIN_ADDRESS };
   const origin = await requestOrigin();
   const redirectTo = `${origin}/auth/confirm?next=/auth/set-password`;
 
   // Already linked → resend a set-password / recovery email.
   if (cust.user_id) {
+    const problem = await syncLogin(admin, customerId, cust.user_id, email);
+    if (problem) return { ok: false, message: problem };
     const { error } = await admin.auth.resetPasswordForEmail(email, { redirectTo });
     if (error) {
       console.error("[admin] resend invite failed:", error.message);
@@ -320,10 +364,7 @@ export async function inviteCustomerToPortal(customerId: string): Promise<Invite
 
   if (!inviteErr && invited?.user) {
     const userId = invited.user.id;
-    const { error: linkErr } = await admin
-      .from("customers")
-      .update({ user_id: userId })
-      .eq("id", customerId);
+    const { error: linkErr } = await linkLogin(admin, customerId, userId);
     if (linkErr) {
       // Roll back the just-created auth user so we never half-link.
       await admin.auth.admin.deleteUser(userId);
@@ -352,10 +393,7 @@ export async function inviteCustomerToPortal(customerId: string): Promise<Invite
         message: "This email already has a login, but it couldn't be located in Supabase Auth.",
       };
     }
-    const { error: linkErr } = await admin
-      .from("customers")
-      .update({ user_id: existingId })
-      .eq("id", customerId);
+    const { error: linkErr } = await linkLogin(admin, customerId, existingId);
     if (linkErr) {
       const msg =
         linkErr.code === "23505"
@@ -365,9 +403,12 @@ export async function inviteCustomerToPortal(customerId: string): Promise<Invite
       return { ok: false, message: msg };
     }
     const { error: mailErr } = await admin.auth.resetPasswordForEmail(email, { redirectTo });
-    if (mailErr) console.error("[admin] linked existing user but email failed:", mailErr.message);
-    await stampInvited(admin, customerId);
     revalidate(customerId);
+    if (mailErr) {
+      console.error("[admin] linked existing user but email failed:", mailErr.message);
+      return { ok: false, message: "Linked their existing login, but the email could not be sent. Use Copy link instead." };
+    }
+    await stampInvited(admin, customerId);
     return { ok: true, message: `Linked an existing login and emailed ${email}.` };
   }
 
@@ -396,6 +437,7 @@ export async function generateInviteLink(customerId: string): Promise<InviteLink
   if (cErr || !cust) return { ok: false, message: "Customer not found." };
 
   const email = cust.email as string;
+  if (isAllowedAdmin(email)) return { ok: false, message: ADMIN_ADDRESS };
   const origin = await requestOrigin();
   const redirectTo = `${origin}/auth/confirm?next=/auth/set-password`;
 
@@ -415,6 +457,8 @@ export async function generateInviteLink(customerId: string): Promise<InviteLink
 
   // Already linked → fresh recovery link.
   if (cust.user_id) {
+    const problem = await syncLogin(admin, customerId, cust.user_id, email);
+    if (problem) return { ok: false, message: problem };
     const { data, error } = await admin.auth.admin.generateLink({ type: "recovery", email, options: { redirectTo } });
     const link = confirmLink(data, "recovery");
     if (error || !link) {
@@ -430,7 +474,7 @@ export async function generateInviteLink(customerId: string): Promise<InviteLink
   const { data, error } = await admin.auth.admin.generateLink({ type: "invite", email, options: { redirectTo } });
   if (!error && data?.user && confirmLink(data, "invite")) {
     const userId = data.user.id;
-    const { error: linkErr } = await admin.from("customers").update({ user_id: userId }).eq("id", customerId);
+    const { error: linkErr } = await linkLogin(admin, customerId, userId);
     if (linkErr) {
       await admin.auth.admin.deleteUser(userId); // roll back so we never half-link
       const msg = linkErr.code === "23505" ? "That login is already linked to another customer." : "Could not link the invite.";
@@ -447,7 +491,7 @@ export async function generateInviteLink(customerId: string): Promise<InviteLink
   if (alreadyExists) {
     const existingId = await findAuthUserIdByEmail(admin, email);
     if (!existingId) return { ok: false, message: "This email already has a login that couldn't be located." };
-    const { error: linkErr } = await admin.from("customers").update({ user_id: existingId }).eq("id", customerId);
+    const { error: linkErr } = await linkLogin(admin, customerId, existingId);
     if (linkErr) {
       const msg = linkErr.code === "23505" ? "That login is already linked to another customer." : "Could not link the existing login.";
       return { ok: false, message: msg };
