@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { formatMoney } from "@/lib/portal/format";
-import type { CartPricing } from "@/lib/orders/submit";
+import type { CartPricing, SubmitOrderResult } from "@/lib/orders/submit";
 import { useCart } from "../cart-context";
 import { priceCart, submitOrder } from "../orders-actions";
 
@@ -24,6 +24,7 @@ export default function CheckoutPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pricesChanged, setPricesChanged] = useState(false);
+  const [earlierId, setEarlierId] = useState<string | null>(null);
 
   // Fetch-on-mount (and whenever the cart changes): setState only inside the
   // promise callback, guarded against unmount/stale runs.
@@ -45,18 +46,30 @@ export default function CheckoutPage() {
     setBusy(true);
     setError(null);
     setPricesChanged(false);
-    const res = await submitOrder({
-      lines: cart.lines,
-      fulfillment,
-      notes: notes.trim() || undefined,
-      clientToken: cart.token,
-      expectedTotalCents: pricing.totalCents,
-    });
+    setEarlierId(null);
+    let res: SubmitOrderResult;
+    try {
+      res = await submitOrder({
+        lines: cart.lines,
+        fulfillment,
+        notes: notes.trim() || undefined,
+        clientToken: cart.token,
+        expectedTotalCents: pricing.totalCents,
+      });
+    } catch {
+      setBusy(false);
+      setError("No answer came back, so we cannot tell whether your order arrived. Submit again: the same cart is never ordered twice.");
+      return;
+    }
     setBusy(false);
     if (res.ok) {
       cart.clearAfterSubmit();
-      router.push(`/portal/orders/${res.orderId}?placed=1`);
+      router.push(`/portal/orders/${res.orderId}?placed=${res.repeated ? "earlier" : "1"}`);
       return;
+    }
+    if (res.code === "already-sent") {
+      cart.newToken();
+      setEarlierId(res.orderId ?? null);
     }
     if (res.code === "prices-changed" && res.pricing) {
       setPricing(res.pricing); // show the fresh numbers; customer re-confirms
@@ -100,7 +113,12 @@ export default function CheckoutPage() {
       )}
       {error && (
         <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
+          {error}{" "}
+          {earlierId && (
+            <Link href={`/portal/orders/${earlierId}`} className="font-semibold underline">
+              See that order
+            </Link>
+          )}
         </p>
       )}
 
@@ -117,8 +135,8 @@ export default function CheckoutPage() {
                 className="flex items-center justify-between gap-3 border-b border-[var(--border)] px-5 py-3 last:border-b-0"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-foreground">
-                    {l.name} <span className="text-muted">× {l.qty}</span>
+                  <p className="text-sm font-medium text-foreground">
+                    {l.name} <span className="whitespace-nowrap text-muted">× {l.qty}</span>
                   </p>
                   <p className="text-xs text-muted">
                     {formatMoney(l.unitPriceCents)} each

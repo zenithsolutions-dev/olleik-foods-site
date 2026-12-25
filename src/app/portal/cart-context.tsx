@@ -21,7 +21,7 @@ type CartState = { token: string; lines: CartLine[] };
 
 const STORAGE_KEY = "olleik-cart-v1";
 const MAX_QTY = 999;
-const MAX_LINES = 100;
+export const MAX_LINES = 100;
 
 function freshState(): CartState {
   return { token: crypto.randomUUID(), lines: [] };
@@ -56,6 +56,7 @@ type CartContextValue = {
   setQty: (productId: string, qty: number) => void;
   remove: (productId: string) => void;
   clearAfterSubmit: () => void; // empty + rotate the idempotency token
+  newToken: () => void; // keep the lines, send them as a new order
   ready: boolean; // false during SSR/first paint (before localStorage loads)
 };
 
@@ -77,6 +78,15 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     return () => {
       alive = false;
     };
+  }, []);
+
+  // Another tab changed the cart or sent it: show the same cart here, or this tab would later write its old one back.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === STORAGE_KEY) setState(loadState());
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, []);
 
   useEffect(() => {
@@ -127,6 +137,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     setState(freshState());
   }, []);
 
+  const newToken = useCallback(() => {
+    setState((s) => ({ ...s, token: crypto.randomUUID() }));
+  }, []);
+
   const value = useMemo<CartContextValue>(
     () => ({
       lines: state.lines,
@@ -137,9 +151,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       setQty,
       remove,
       clearAfterSubmit,
+      newToken,
       ready,
     }),
-    [state, add, setQty, remove, clearAfterSubmit, ready],
+    [state, add, setQty, remove, clearAfterSubmit, newToken, ready],
   );
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;

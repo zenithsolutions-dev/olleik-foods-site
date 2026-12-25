@@ -59,7 +59,8 @@ check("special cheaper than the customer's price: the special is used", line().k
 check("customer's own price is cheaper: theirs is used and the special is not consumed", line({ normalUnitPriceCents: 1500 }).kind === "normal");
 check("equal price: the customer's own price, special not consumed", line({ normalUnitPriceCents: 1899 }).kind === "normal");
 check("product not otherwise available to this customer: the special is the only way", line({ normalUnitPriceCents: null }).kind === "special");
-check("asking for more than is left is refused with the number left", line({ qty: 101 }).kind === "short" && line({ qty: 101 }).remaining === 100);
+check("asking for more than is left: the customer's own price", line({ qty: 101 }).kind === "normal");
+check("... and refused with the number left when the special is the only way to buy", line({ qty: 101, normalUnitPriceCents: null }).kind === "short" && line({ qty: 101, normalUnitPriceCents: null }).remaining === 100);
 check("exactly what is left is fine", line({ qty: 100 }).kind === "special");
 check("no special, or one that is not live: normal price", pickSpecialForLine({ special: null, qty: 1, normalUnitPriceCents: 2500, now: NOW }).kind === "normal" && line({ special: { ...base, is_published: false } }).kind === "normal");
 check("sold out with a normal price available: normal price", line({ special: { ...base, quantity_sold: 500 } }).kind === "normal");

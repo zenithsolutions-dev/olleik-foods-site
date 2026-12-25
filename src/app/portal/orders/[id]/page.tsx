@@ -1,3 +1,4 @@
+import { BUSINESS_TIME_ZONE } from "@/lib/dates";
 import Link from "next/link";
 import { requireCustomer } from "@/lib/portal/require-customer";
 import { fetchMyOrder } from "@/lib/portal/portal-data";
@@ -40,7 +41,7 @@ export default async function PortalOrderDetailPage({
       <PortalOrdersLive />
       {placed && (
         <p className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          Order received — thank you! We&apos;ll confirm it shortly.
+          {placed === "earlier" ? "We already had this order, so nothing was ordered twice." : "Order received — thank you! We'll confirm it shortly."}
         </p>
       )}
 
@@ -67,6 +68,7 @@ export default async function PortalOrderDetailPage({
               day: "numeric",
               hour: "numeric",
               minute: "2-digit",
+              timeZone: BUSINESS_TIME_ZONE,
             })}{" "}
             · {order.fulfillment} · settlement: {order.paymentTerms}
           </p>
@@ -81,8 +83,8 @@ export default async function PortalOrderDetailPage({
             className="flex items-center justify-between gap-3 border-b border-[var(--border)] px-5 py-3 last:border-b-0"
           >
             <div className="min-w-0">
-              <p className="truncate text-sm font-medium text-foreground">
-                {l.name} <span className="text-muted">× {l.qty}</span>
+              <p className="text-sm font-medium text-foreground">
+                {l.name} <span className="whitespace-nowrap text-muted">× {l.qty}</span>
               </p>
               <p className="text-xs text-muted">
                 {l.sku} · {formatMoney(l.unitPriceCents)} each
@@ -103,7 +105,7 @@ export default async function PortalOrderDetailPage({
       </div>
 
       {order.notes && (
-        <p className="rounded-xl border border-[var(--border)] bg-brand-mist/40 p-4 text-sm italic text-brand-deep">
+        <p className="rounded-xl border border-[var(--border)] bg-brand-mist/40 p-4 text-sm italic text-brand-deep [overflow-wrap:anywhere]">
           “{order.notes}”
         </p>
       )}

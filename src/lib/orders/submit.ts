@@ -9,7 +9,7 @@ import {
   offerAppliesToProduct,
 } from "@/lib/pricing";
 import type { OfferDiscountKind, ProductUnit } from "@/lib/admin/types";
-import { pickSpecialForLine, type SpecialRow } from "@/lib/specials";
+import { pickSpecialForLine, remainingQty, specialState, type SpecialRow } from "@/lib/specials";
 
 // CP-3a PRIVILEGED ORDERS ZONE (approved D-O0). This module is the ONLY place
 // portal-triggered code may touch the service-role client, and portal files may
@@ -73,7 +73,7 @@ export type CartPricing = {
 };
 
 export type SubmitOrderResult =
-  | { ok: true; orderId: string }
+  | { ok: true; orderId: string; repeated?: true }
   | {
       ok: false;
       code:
@@ -83,11 +83,13 @@ export type SubmitOrderResult =
         | "unavailable"
         | "prices-changed"
         | "rate-limited"
+        | "already-sent"
         | "not-configured"
         | "error";
       message: string;
       // On "prices-changed": the fresh server-priced cart so the UI can rerender.
       pricing?: CartPricing;
+      orderId?: string; // on "already-sent"
     };
 
 export const MAX_LINES = 100;
@@ -139,7 +141,7 @@ export async function resolveCartPricing(lines: CartLineInput[]): Promise<CartPr
   const supabase = await createSupabaseServerClient();
   const ids = lines.map((l) => l.productId);
 
-  const [{ data: prodRows, error: prodErr }, { data: cpRows, error: cpErr }, { data: offerRows }] =
+  const [{ data: prodRows, error: prodErr }, { data: cpRows, error: cpErr }, { data: offerRows, error: offerErr }] =
     await Promise.all([
       // RLS: only products visible under the caller's CP-2 mode come back.
       supabase
@@ -156,6 +158,7 @@ export async function resolveCartPricing(lines: CartLineInput[]): Promise<CartPr
   if (prodErr) throw new Error(`cart product read failed: ${prodErr.message}`);
   // Without this the customer would be charged list price for their special-priced products.
   if (cpErr) throw new Error(`cart price read failed: ${cpErr.message}`);
+  if (offerErr) throw new Error(`cart offer read failed: ${offerErr.message}`);
 
   // CP-3b availability — a SEPARATE tolerant query (pre-0010 the products
   // table has no is_available column; 42703 there just means everything is
@@ -167,8 +170,7 @@ export async function resolveCartPricing(lines: CartLineInput[]): Promise<CartPr
       .select("id, is_available")
       .in("id", ids);
     if (availErr) {
-      if (availErr.code !== "42703")
-        console.error("[orders] availability read failed:", availErr.message);
+      if (availErr.code !== "42703") throw new Error(`cart availability read failed: ${availErr.message}`);
     } else {
       for (const r of (availRows as { id: string; is_available: boolean }[]) ?? [])
         if (!r.is_available) unavailable.add(r.id);
@@ -208,7 +210,7 @@ export async function resolveCartPricing(lines: CartLineInput[]): Promise<CartPr
       .eq("is_published", true);
     // Before migration 0019 the table does not exist: no specials, ordering works as before.
     if (specialErr && specialErr.code !== "42P01" && specialErr.code !== "PGRST205")
-      console.error("[orders] specials read failed:", specialErr.message);
+      throw new Error(`cart specials read failed: ${specialErr.message}`);
     for (const s of (specialRows as SpecialRow[]) ?? []) specialsByProduct.set(s.product_id, s);
 
     const hiddenIds = [...specialsByProduct.keys()].filter((id) => !visible.has(id));
@@ -286,7 +288,9 @@ export async function resolveCartPricing(lines: CartLineInput[]): Promise<CartPr
       lineTotalCents: l.qty * unitPriceCents,
       specialId: pick.kind === "special" ? pick.specialId : null,
       notice:
-        pick.kind === "short"
+        pick.kind === "normal" && special && res.finalCents > special.special_price_cents && specialState(special, now) === "live"
+          ? `Only ${remainingQty(special)} left at the special price: your own price applies to this quantity`
+          : pick.kind === "short"
           ? pick.remaining > 0
             ? `Only ${pick.remaining} left at the special price`
             : "This special is sold out"
@@ -333,6 +337,34 @@ export async function submitOrderForCustomer(
 
   // ---- rate cap: own-orders count via the SESSION client (RLS-scoped) ----
   const supabase = await createSupabaseServerClient();
+  // This cart was already received (its answer got lost, or another tab sent it). Same content: that order.
+  // Other content: say so, instead of answering with the old order and losing the new lines.
+  const { data: prior, error: priorErr } = await supabase
+    .from("orders")
+    .select("id, created_at, status, fulfillment, notes, order_items(product_id, qty)")
+    .eq("client_token", input.clientToken)
+    .maybeSingle();
+  if (priorErr) {
+    console.error("[orders] token read failed:", priorErr.message);
+    return { ok: false, code: "error", message: "Could not submit right now. Please try again." };
+  }
+  if (prior) {
+    const sent = new Map((prior.order_items as { product_id: string; qty: number }[]).map((i) => [i.product_id, i.qty]));
+    const same =
+      Date.now() - new Date(prior.created_at as string).getTime() < 60 * 60 * 1000 && // the same cart next week is a new order
+      prior.status !== "cancelled" &&
+      prior.fulfillment === input.fulfillment &&
+      (prior.notes ?? null) === notes &&
+      sent.size === input.lines.length &&
+      input.lines.every((l) => sent.get(l.productId) === l.qty);
+    if (same) return { ok: true, orderId: prior.id as string, repeated: true };
+    return {
+      ok: false,
+      code: "already-sent",
+      orderId: prior.id as string,
+      message: `Order #${(prior.id as string).slice(0, 8)} was already received from this cart. Check the items below: submitting again sends them as a new order.`,
+    };
+  }
   const hourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
   const { count: recent, error: rateErr } = await supabase
     .from("orders")
@@ -400,7 +432,11 @@ export async function submitOrderForCustomer(
     .from("product_costs")
     .select("product_id, cost_cents")
     .in("product_id", pricing.lines.map((l) => l.productId));
-  if (costErr) console.error("[orders] cost snapshot read failed:", costErr.message);
+  if (costErr) {
+    // Written once and never again: an order without it has no profit in any report.
+    console.error("[orders] cost snapshot read failed:", costErr.message);
+    return { ok: false, code: "error", message: "Could not submit right now. Please try again." };
+  }
   const costs = new Map(
     (((costRows as { product_id: string; cost_cents: number }[]) ?? [])).map((r) => [
       r.product_id,
