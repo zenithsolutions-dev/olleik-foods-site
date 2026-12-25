@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/admin/require-admin";
 import { CustomersClient } from "./customers-client";
 import { fetchAdminCustomers } from "@/lib/admin/customers-data";
 import { isoInRange, resolveDateRange, type RangeSearchParams } from "@/lib/dates";
@@ -10,6 +11,7 @@ export default async function CustomersPage({
 }: {
   searchParams: Promise<RangeSearchParams>;
 }) {
+  await requireAdmin();
   // CP-5: bound by created date (default All time). Small table — the shared
   // predicate applies the same boundaries the SQL surfaces use.
   const range = resolveDateRange(await searchParams);

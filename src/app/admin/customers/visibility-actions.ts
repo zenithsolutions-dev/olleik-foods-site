@@ -127,51 +127,31 @@ export async function setCustomerVisibility(input: {
   });
 }
 
-export async function setHiddenProducts(input: {
+// One product at a time: the page's list can be older than a colleague's change (or empty after a failed read).
+export async function setProductHidden(input: {
   customerId: string;
-  productIds: string[];
+  productId: string;
+  hidden: boolean;
 }): Promise<VisibilityActionResult> {
   await requireAdmin();
-  return guardAction("setHiddenProducts", async () => {
-    if (!UUID_RE.test(input.customerId)) {
-      return { ok: false, message: "Invalid customer id." };
+  return guardAction("setProductHidden", async () => {
+    if (!UUID_RE.test(input.customerId) || !UUID_RE.test(input.productId)) {
+      return { ok: false, message: "Invalid customer or product id." };
     }
-    if (input.productIds.length > MAX_LIST) {
-      return { ok: false, message: `Too many hidden products (max ${MAX_LIST}).` };
-    }
-    if (invalidIds(input.productIds)) {
-      return { ok: false, message: "Invalid product id in the hidden list." };
-    }
-
     const admin = getAdminClient();
     if (!admin) return { ok: false, message: "Supabase is not configured." };
 
-    const { error: delErr } = await admin
-      .from("customer_hidden_products")
-      .delete()
-      .eq("customer_id", input.customerId);
-    if (delErr) {
-      if (delErr.code === "42P01") {
-        return { ok: false, message: "Visibility is not enabled yet — run migration 0008 first." };
-      }
-      console.error("[admin] clear hidden products failed:", delErr.message);
+    const row = { customer_id: input.customerId, product_id: input.productId };
+    const { error } = input.hidden
+      ? await admin.from("customer_hidden_products").upsert(row, { ignoreDuplicates: true })
+      : await admin.from("customer_hidden_products").delete().match(row);
+    if (error) {
+      if (error.code === "42P01") return { ok: false, message: "Visibility is not enabled yet — run migration 0008 first." };
+      console.error("[admin] hide product failed:", error.message);
       return { ok: false, message: "Could not update the hidden list. Please try again." };
     }
-    if (input.productIds.length > 0) {
-      const { error: insErr } = await admin.from("customer_hidden_products").insert(
-        input.productIds.map((product_id) => ({
-          customer_id: input.customerId,
-          product_id,
-        })),
-      );
-      if (insErr) {
-        console.error("[admin] save hidden products failed:", insErr.message);
-        return {
-          ok: false,
-          message: "Could not save the hidden list — nothing is hidden right now. Please retry.",
-        };
-      }
-    }
+    const { data: hidRows } = await admin.from("customer_hidden_products").select("product_id").eq("customer_id", input.customerId);
+    const productIds = ((hidRows as { product_id: string }[]) ?? []).map((r) => r.product_id);
 
     // Fresh config for the count + the assigned∩hidden conflict warning.
     const [{ data: custRow }, { data: catRows }, { data: cpRows }] = await Promise.all([
@@ -193,12 +173,12 @@ export async function setHiddenProducts(input: {
     const visibleCount = await computeVisibleCount(admin, input.customerId, {
       mode,
       categoryIds: (((catRows as { category_id: string }[]) ?? [])).map((r) => r.category_id),
-      hiddenProductIds: input.productIds,
+      hiddenProductIds: productIds,
     });
     const assignedSet = new Set(
       (((cpRows as { product_id: string }[]) ?? [])).map((r) => r.product_id),
     );
-    const hiddenAssignedCount = input.productIds.filter((id) => assignedSet.has(id)).length;
+    const hiddenAssignedCount = productIds.filter((id) => assignedSet.has(id)).length;
 
     revalidate(input.customerId);
     return { ok: true, visibleCount, hiddenAssignedCount };

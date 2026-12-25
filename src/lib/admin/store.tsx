@@ -22,6 +22,7 @@ import type {
   Product,
 } from "./types";
 import { SEED_DATA } from "./mock-data";
+import { BUSINESS_TIME_ZONE } from "@/lib/dates";
 
 const STORAGE_KEY = "olleik_admin_v1";
 
@@ -254,5 +255,6 @@ export function formatDate(iso: string): string {
     year: "numeric",
     month: "short",
     day: "numeric",
+    timeZone: BUSINESS_TIME_ZONE,
   });
 }

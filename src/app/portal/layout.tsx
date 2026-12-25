@@ -4,6 +4,7 @@ import { PortalNav } from "./portal-nav";
 import { CartProvider } from "./cart-context";
 import { signOutPortal } from "./actions";
 import { getBusinessIdentity } from "@/lib/business";
+import { NoAnswerBar } from "@/components/no-answer-bar";
 
 export const metadata = {
   title: "Your account",
@@ -18,6 +19,7 @@ export default async function PortalLayout({
 
   return (
     <CartProvider>
+    <NoAnswerBar />
     <div className="min-h-screen bg-[#f7f4eb]">
       <header className="border-b border-[var(--border)] bg-surface print:hidden">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-6 py-4">

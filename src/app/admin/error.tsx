@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect } from "react";
+
 // Admin-wide error boundary: production masks server error messages behind a
 // digest, which made the 2026-07-30 500s undiagnosable from the browser. This
 // keeps the admin usable (retry button) and SHOWS the digest so it can be
@@ -7,11 +9,16 @@
 
 export default function AdminError({
   error,
-  reset,
+  retry,
 }: {
   error: Error & { digest?: string };
-  reset: () => void;
+  retry: () => void;
 }) {
+  // The order inbox stays open on a screen all day: come back without a click once the server answers again.
+  useEffect(() => {
+    const t = setInterval(retry, 15_000);
+    return () => clearInterval(t);
+  }, [retry]);
   return (
     <div className="mx-auto mt-16 max-w-lg rounded-2xl border border-red-200 bg-red-50 p-6">
       <h2 className="font-display text-lg font-semibold text-red-900">
@@ -29,7 +36,7 @@ export default function AdminError({
       )}
       <button
         type="button"
-        onClick={reset}
+        onClick={() => retry()}
         className="mt-4 rounded-full bg-red-700 px-4 py-1.5 text-xs font-semibold text-white hover:bg-red-800"
       >
         Try again

@@ -42,7 +42,7 @@ type PricingCtx = {
 };
 
 async function loadPricingCtx(admin: SupabaseClient): Promise<PricingCtx> {
-  const [{ data: prodRows, error: prodErr }, { data: catRows }, { data: costRows }, { rules }] = await Promise.all([
+  const [{ data: prodRows, error: prodErr }, { data: catRows, error: catErr }, { data: costRows, error: costErr }, { rules }] = await Promise.all([
     fetchAllRows((from, to) =>
       admin.from("products").select("id, list_price_cents, category_id").order("id").range(from, to),
     ),
@@ -53,7 +53,8 @@ async function loadPricingCtx(admin: SupabaseClient): Promise<PricingCtx> {
     fetchPricingRules(),
   ]);
   // Going on without them would store list price for everything being priced.
-  if (prodErr) throw new Error(`pricing product read failed: ${prodErr.message}`);
+  const failed = prodErr ?? catErr ?? costErr;
+  if (failed) throw new Error(`pricing read failed: ${failed.message}`);
   return {
     idx: indexRules(rules),
     costs: new Map(
@@ -129,12 +130,14 @@ async function stampMeta(
 // Clear provenance (used when a price is cleared back to "inherit list").
 async function clearMeta(admin: SupabaseClient, customerId: string, productIds: string[]) {
   if (productIds.length === 0) return;
-  const { error } = await admin
-    .from("customer_product_pricing_meta")
-    .delete()
-    .eq("customer_id", customerId)
-    .in("product_id", productIds);
-  if (error) console.error("[admin] pricing meta clear failed:", error.message);
+  for (let i = 0; i < productIds.length; i += 200) {
+    const { error } = await admin
+      .from("customer_product_pricing_meta")
+      .delete()
+      .eq("customer_id", customerId)
+      .in("product_id", productIds.slice(i, i + 200));
+    if (error) console.error("[admin] pricing meta clear failed:", error.message);
+  }
 }
 
 // ---------------- Customers ----------------
@@ -208,28 +211,45 @@ export async function createCustomer(input: CustomerInput): Promise<ActionResult
   return { ok: true };
 }
 
+// `patch` = only the fields the user changed (see updateProduct).
 export async function updateCustomer(
   id: string,
-  input: CustomerInput,
+  patch: Partial<CustomerInput>,
 ): Promise<ActionResult> {
   await requireAdmin();
-  const invalid = validateCustomer(input);
-  if (invalid) return { ok: false, message: invalid };
-
   const admin = getAdminClient();
   if (!admin) return { ok: false, message: "Supabase is not configured." };
 
-  const { data: saved, error } = await admin
+  const { data: now, error: readErr } = await admin
     .from("customers")
-    .update(toCustomerRow(input))
+    .select("business_name, contact_name, email, phone, address, status, payment_terms, notes, user_id")
     .eq("id", id)
-    .select("user_id")
     .maybeSingle();
+  if (readErr || !now) return { ok: false, message: "Could not update the customer. Please try again." };
+  const input: CustomerInput = {
+    businessName: now.business_name,
+    contactName: now.contact_name,
+    email: now.email,
+    phone: now.phone,
+    address: now.address ?? "",
+    status: now.status,
+    paymentTerms: now.payment_terms,
+    notes: now.notes ?? undefined,
+    ...patch,
+  };
+  const invalid = validateCustomer(input);
+  if (invalid) return { ok: false, message: invalid };
+  const changed = Object.fromEntries(
+    Object.entries(toCustomerRow(input)).filter(([k, v]) => (v || null) !== (now[k as keyof typeof now] || null)),
+  );
+  const { error } = Object.keys(changed).length
+    ? await admin.from("customers").update(changed).eq("id", id)
+    : { error: null };
   if (error) {
     console.error("[admin] update customer failed:", error.message);
     return { ok: false, message: "Could not update the customer. Please try again." };
   }
-  const problem = saved?.user_id ? await syncLogin(admin, id, saved.user_id, input.email.trim()) : null;
+  const problem = now.user_id ? await syncLogin(admin, id, now.user_id, input.email.trim()) : null;
   revalidate(id);
   return problem ? { ok: false, message: problem } : { ok: true };
 }
@@ -568,6 +588,9 @@ async function convertOne(
     email: string;
     phone: string;
     address: string;
+    status?: CustomerStatus;
+    paymentTerms?: PaymentTerms;
+    notes?: string;
   },
 ): Promise<ConvertOutcome> {
   // Already converted? skip (idempotent).
@@ -605,8 +628,9 @@ async function convertOne(
       email: payload.email.trim(),
       phone: payload.phone.trim(),
       address: payload.address.trim(),
-      status: "active",
-      payment_terms: "cod",
+      status: payload.status ?? "active",
+      payment_terms: payload.paymentTerms ?? "cod",
+      notes: payload.notes?.trim() || null,
       source_lead_id: leadId,
     })
     .select("id")
@@ -652,6 +676,9 @@ export async function convertLeadWithDetails(
     email: input.email,
     phone: input.phone,
     address: input.address,
+    status: input.status,
+    paymentTerms: input.paymentTerms,
+    notes: input.notes,
   });
 }
 
@@ -707,26 +734,21 @@ export async function assignProducts(
     .map((productId) => ({ productId, r: priceViaRules(ctx, customerId, productId) }))
     .filter((x): x is { productId: string; r: NonNullable<ReturnType<typeof priceViaRules>> } => x.r != null);
 
-  // Only rows that don't exist yet get inserted (ignoreDuplicates), so meta must
-  // also only cover the NEW rows — read what exists first.
-  const { data: existingRows } = await admin
+  // Only rows that don't exist yet get inserted (ignoreDuplicates) and come back,
+  // so meta covers the NEW rows only.
+  const { data: inserted, error } = await admin
     .from("customer_products")
-    .select("product_id")
-    .eq("customer_id", customerId)
-    .in("product_id", productIds);
-  const existing = new Set(
-    ((existingRows as { product_id: string }[]) ?? []).map((r) => r.product_id),
-  );
-  const fresh = priced.filter((x) => !existing.has(x.productId));
-
-  const { error } = await admin.from("customer_products").upsert(
-    fresh.map((x) => ({
-      customer_id: customerId,
-      product_id: x.productId,
-      price_cents: x.r.priceCents,
-    })),
-    { onConflict: "customer_id,product_id", ignoreDuplicates: true },
-  );
+    .upsert(
+      priced.map((x) => ({
+        customer_id: customerId,
+        product_id: x.productId,
+        price_cents: x.r.priceCents,
+      })),
+      { onConflict: "customer_id,product_id", ignoreDuplicates: true },
+    )
+    .select("product_id");
+  const isNew = new Set(((inserted as { product_id: string }[] | null) ?? []).map((r) => r.product_id));
+  const fresh = priced.filter((x) => isNew.has(x.productId));
   if (error) {
     console.error("[admin] assign products failed:", error.message);
     return { ok: false, message: "Could not add the products. Please try again." };
@@ -1002,22 +1024,14 @@ export async function bulkUpdateCustomerPrices(
       product_id: x.product_id,
       price_cents: x.r.priceCents,
     }));
-    metaRows = priced
-      .filter((x) => x.r.priceCents != null)
-      .map((x) => ({
-        customer_id: customerId,
-        product_id: x.product_id,
-        price_source: "computed" as const,
-        margin_percent: x.r.marginPercent,
-        rule_scope: x.r.ruleScope,
-        is_priority: x.r.isPriority,
-      }));
-    // Rows that resolved to plain list lose their provenance entirely.
-    await clearMeta(
-      admin,
-      customerId,
-      priced.filter((x) => x.r.priceCents == null).map((x) => x.product_id),
-    );
+    metaRows = priced.map((x) => ({
+      customer_id: customerId,
+      product_id: x.product_id,
+      price_source: "computed" as const,
+      margin_percent: x.r.marginPercent,
+      rule_scope: x.r.ruleScope,
+      is_priority: x.r.isPriority,
+    }));
   } else {
     if (
       typeof op.percent !== "number" ||
@@ -1028,10 +1042,10 @@ export async function bulkUpdateCustomerPrices(
       return { ok: false, message: "Discount must be between 0 and 100 percent." };
     }
     // Authoritative: compute from the DB list price, never a client-sent value.
-    const { data: prods, error: pErr } = await admin
-      .from("products")
-      .select("id, list_price_cents")
-      .in("id", productIds);
+    // Every row, looked up below: hundreds of ids do not fit in one address.
+    const { data: prods, error: pErr } = await fetchAllRows((from, to) =>
+      admin.from("products").select("id, list_price_cents").order("id").range(from, to),
+    );
     if (pErr) {
       console.error("[admin] bulk percentOff: read products failed:", pErr.message);
       return { ok: false, message: "Could not read product prices. Please try again." };

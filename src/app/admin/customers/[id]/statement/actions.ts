@@ -37,7 +37,12 @@ export async function sendStatement(input: {
       ? { range: String(picked.range ?? ""), from: String(picked.from ?? ""), to: String(picked.to ?? "") }
       : { range: "this-month" }, // the statement page's default
   );
-  const periodLabel = period.label;
+  // The link is opened days later, when "This month" means something else: name the days it covers.
+  const day = (d: Date) => d.toLocaleDateString("en-CA", { dateStyle: "medium", timeZone: BUSINESS_TIME_ZONE });
+  const periodLabel =
+    period.preset !== "custom" && period.startUTC && period.endUTC
+      ? [...new Set([day(period.startUTC), day(new Date(period.endUTC.getTime() - 1))])].join(" – ")
+      : period.label;
 
   const admin = getAdminClient();
   if (!admin) return { ok: false, message: "Demo mode: no database is connected." };

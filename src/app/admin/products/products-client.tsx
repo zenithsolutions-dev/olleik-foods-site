@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { dollarsToCents } from "@/lib/admin/dollars";
+import { useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import { Plus, Search, ImagePlus, AlertTriangle } from "lucide-react";
 import { formatMoney } from "@/lib/admin/store";
@@ -31,7 +32,7 @@ function isLowStock(s: ProductStock | undefined): boolean {
 // of these (or null when stock is untouched).
 export type StockOp =
   | { kind: "receive"; qty: number; lowStockThreshold: number }
-  | { kind: "set"; stockQty: number | null; lowStockThreshold: number }
+  | { kind: "set"; stockQty: number | null | undefined; lowStockThreshold: number } // undefined = count untouched
   | null;
 
 export function ProductsClient({
@@ -96,6 +97,7 @@ export function ProductsClient({
     });
   }, [products, query, activeCat, costFilter, costs, lowStockOnly, stock, catLookup]);
 
+  const createdId = useRef<string | null>(null);
   function openCreate() {
     setFormError(null);
     setCreating(true);
@@ -105,23 +107,24 @@ export function ProductsClient({
     setEditing(p);
   }
   function closeModal() {
+    createdId.current = null;
     setCreating(false);
     setEditing(null);
     setFormError(null);
   }
 
   async function handleSave(
-    values: ProductInput,
+    values: Partial<ProductInput>,
     costCents: number | null,
     stockOp: StockOp, // null = stock untouched
   ) {
     setSaving(true);
     setFormError(null);
-    let productId = editing?.id ?? null;
+    let productId = editing?.id ?? createdId.current;
     let swept = 0; // CP-1 autopilot: prices auto-updated by this save
     let warning: string | undefined;
-    if (editing) {
-      const result = await updateProduct(editing.id, values);
+    if (productId) {
+      const result = await updateProduct(productId, values);
       if (!result.ok) {
         setSaving(false);
         setFormError(result.message);
@@ -130,13 +133,13 @@ export function ProductsClient({
       swept += result.updated ?? 0;
       warning = result.warning;
     } else {
-      const result = await createProduct(values);
+      const result = await createProduct(values as ProductInput);
       if (!result.ok) {
         setSaving(false);
         setFormError(result.message);
         return;
       }
-      productId = result.id;
+      productId = createdId.current = result.id; // a second press after a failed stock write must not create it again
     }
     // Cost lives in the admin-only product_costs table (never on products).
     if (showCosts && productId && costCents !== (editing ? (costs[editing.id] ?? null) : null)) {
@@ -316,7 +319,7 @@ export function ProductsClient({
       </div>
 
       {/* Table */}
-      <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-surface">
+      <div className="overflow-x-auto rounded-2xl border border-[var(--border)] bg-surface">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-[var(--border)] bg-brand-mist/40 text-left text-[11px] font-semibold uppercase tracking-wider text-muted">
@@ -496,14 +499,14 @@ function ProductFormModal({
   saving: boolean;
   error: string | null;
   onClose: () => void;
-  onSave: (values: ProductInput, costCents: number | null, stockOp: StockOp) => void;
+  onSave: (values: Partial<ProductInput>, costCents: number | null, stockOp: StockOp) => void;
   onDeactivate?: () => void;
 }) {
   const [name, setName] = useState(initial?.name ?? "");
   const [sku, setSku] = useState(initial?.sku ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [categoryId, setCategoryId] = useState<string>(
-    initial?.categoryId ?? categories[0]?.id ?? "",
+    initial ? (initial.categoryId ?? "") : (categories[0]?.id ?? ""),
   );
   const [unit, setUnit] = useState<ProductUnit>(initial?.unit ?? "case");
   const [unitSize, setUnitSize] = useState(initial?.unitSize ?? "");
@@ -531,13 +534,9 @@ function ProductFormModal({
 
   // CP-1 margin helper — all display math via the domain helpers, cents only.
   const costCentsLive =
-    costDollars.trim() === "" || Number.isNaN(parseFloat(costDollars))
-      ? null
-      : Math.max(0, Math.round(parseFloat(costDollars) * 100));
+    dollarsToCents(costDollars);
   const saleCentsLive =
-    listPriceDollars.trim() === "" || Number.isNaN(parseFloat(listPriceDollars))
-      ? null
-      : Math.max(0, Math.round(parseFloat(listPriceDollars) * 100));
+    dollarsToCents(listPriceDollars);
   const profitLive =
     costCentsLive != null && saleCentsLive != null
       ? profitOnCost(costCentsLive, saleCentsLive)
@@ -547,8 +546,9 @@ function ProductFormModal({
   // price directly just updates the live profit readout — no loops.
   function applyMargin(raw: string) {
     setMarginPct(raw);
-    const pct = parseFloat(raw);
-    if (costCentsLive == null || raw.trim() === "" || Number.isNaN(pct) || pct < 0 || pct > 500) return;
+    const hundredths = dollarsToCents(raw);
+    if (costCentsLive == null || hundredths === null || hundredths > 50000) return;
+    const pct = hundredths / 100;
     setListPriceDollars((saleFromCostAndMargin(costCentsLive, pct) / 100).toFixed(2));
   }
   const [isActive, setIsActive] = useState(initial?.isActive ?? true);
@@ -588,11 +588,12 @@ function ProductFormModal({
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const cents = Math.max(0, Math.round(parseFloat(listPriceDollars || "0") * 100));
-    const costCents =
-      costDollars.trim() === ""
-        ? null
-        : Math.max(0, Math.round(parseFloat(costDollars) * 100));
+    const cents = dollarsToCents(listPriceDollars);
+    const costCents = costDollars.trim() === "" ? null : dollarsToCents(costDollars);
+    if (cents === null || (costCents === null && costDollars.trim() !== "")) {
+      window.alert("Write the price and the cost as numbers like 12.50 (a dot, no comma or spaces).");
+      return;
+    }
     // CP-3e: build the explicit stock operation (null = stock untouched).
     // Set-count parses UNclamped so an untouched negative ("-4") compares
     // equal and produces no op; a deliberate change to a negative is rejected
@@ -606,36 +607,33 @@ function ProductFormModal({
         if (q > 0) {
           stockOp = { kind: "receive", qty: q, lowStockThreshold: threshold };
         } else if (threshold !== (initialStock?.lowStockThreshold ?? 0)) {
-          // Threshold-only change: re-set the SAME count with the new alert.
-          stockOp = {
-            kind: "set",
-            stockQty: initialStock?.stockQty ?? null,
-            lowStockThreshold: threshold,
-          };
+          // Alert level only: the count may have moved since this page was loaded, so it is not sent.
+          stockOp = { kind: "set", stockQty: undefined, lowStockThreshold: threshold };
         }
       } else {
         const sq = stockQtyStr.trim() === "" ? null : Math.floor(Number(stockQtyStr));
         const changed =
           sq !== (initialStock?.stockQty ?? null) ||
           threshold !== (initialStock?.lowStockThreshold ?? 0);
-        if (changed) stockOp = { kind: "set", stockQty: sq, lowStockThreshold: threshold };
+        if (changed)
+          stockOp = { kind: "set", stockQty: sq === (initialStock?.stockQty ?? null) ? undefined : sq, lowStockThreshold: threshold };
       }
     }
-    onSave(
-      {
+    const values: ProductInput = {
         sku: sku.trim(),
         name: name.trim(),
-        description: description.trim() || undefined,
+        description: description.trim(), // "" and not undefined: React drops undefined keys, the old text would stay
         categoryId: categoryId || null,
         unit,
         unitSize: unitSize.trim(),
         listPriceCents: cents,
         isActive,
         imageUrl,
-      },
-      costCents,
-      stockOp,
-    );
+    };
+    const changedOnly = initial
+      ? Object.fromEntries(Object.entries(values).filter(([k, v]) => (v || null) !== (initial[k as keyof ProductInput] || null)))
+      : values;
+    onSave(changedOnly, costCents, stockOp);
   }
 
   return (
@@ -643,7 +641,7 @@ function ProductFormModal({
       role="dialog"
       aria-modal="true"
       className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-brand-deep/40 p-6 backdrop-blur-sm"
-      onClick={onClose}
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <form
         onSubmit={handleSubmit}
@@ -739,9 +737,7 @@ function ProductFormModal({
           {showCosts && (
           <Field label="Purchase cost ($ — admin only)">
             <input
-              type="number"
-              step="0.01"
-              min="0"
+              inputMode="decimal"
               value={costDollars}
               onChange={(e) => setCostDollars(e.target.value)}
               placeholder="Leave blank if unknown"
@@ -751,9 +747,7 @@ function ProductFormModal({
           )}
           <Field label="Sale price ($ — shown to customers)">
             <input
-              type="number"
-              step="0.01"
-              min="0"
+              inputMode="decimal"
               value={listPriceDollars}
               onChange={(e) => setListPriceDollars(e.target.value)}
               required
@@ -767,10 +761,7 @@ function ProductFormModal({
                 <label className="flex items-center gap-2 text-xs font-medium text-muted">
                   Margin % on cost
                   <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    max="500"
+                    inputMode="decimal"
                     value={marginPct}
                     onChange={(e) => applyMargin(e.target.value)}
                     placeholder="40"
@@ -807,6 +798,7 @@ function ProductFormModal({
               <Field label="Initial stock count (blank = not tracked)">
                 <input
                   type="number"
+                  onWheel={(e) => e.currentTarget.blur()}
                   step="1"
                   min="0"
                   value={stockQtyStr}
@@ -818,6 +810,7 @@ function ProductFormModal({
               <Field label="Low-stock alert at">
                 <input
                   type="number"
+                  onWheel={(e) => e.currentTarget.blur()}
                   step="1"
                   min="0"
                   value={thresholdStr}
@@ -883,6 +876,7 @@ function ProductFormModal({
                     </span>
                     <input
                       type="number"
+                      onWheel={(e) => e.currentTarget.blur()}
                       step="1"
                       min="1"
                       value={receiveQtyStr}
@@ -913,6 +907,7 @@ function ProductFormModal({
                     </span>
                     <input
                       type="number"
+                      onWheel={(e) => e.currentTarget.blur()}
                       step="1"
                       min="0"
                       value={stockQtyStr}
@@ -949,6 +944,7 @@ function ProductFormModal({
                 <span className="uppercase tracking-wider">Low-stock alert at</span>
                 <input
                   type="number"
+                  onWheel={(e) => e.currentTarget.blur()}
                   step="1"
                   min="0"
                   value={thresholdStr}

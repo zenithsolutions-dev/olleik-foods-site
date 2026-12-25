@@ -1,5 +1,6 @@
 import "server-only";
 import { getAdminClient } from "@/lib/supabase/admin";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { getBusinessIdentity } from "@/lib/business";
 import { BUSINESS_TIME_ZONE, resolveDateRange } from "@/lib/dates";
 import { fetchDashboardStats } from "@/lib/admin/dashboard-data";
@@ -91,9 +92,13 @@ export function notifyLowStock(): Promise<void> {
     const settings = await readSettings();
     if (!admin || !settings || settings.low_stock_notify_emails.length === 0) return;
 
-    const { data, error } = await admin
-      .from("product_inventory")
-      .select("product_id, stock_qty, low_stock_threshold, low_stock_alerted_at, products(name, sku, is_active)");
+    const { data, error } = await fetchAllRows((from, to) =>
+      admin
+        .from("product_inventory")
+        .select("product_id, stock_qty, low_stock_threshold, low_stock_alerted_at, products(name, sku, is_active)")
+        .order("product_id")
+        .range(from, to),
+    );
     if (error) throw new Error(error.message);
     type Row = {
       product_id: string;
@@ -113,21 +118,30 @@ export function notifyLowStock(): Promise<void> {
     }));
     const { toAlert, toClear } = pickLowStockAlerts(rows);
 
-    if (toClear.length > 0) {
-      await admin.from("product_inventory").update({ low_stock_alerted_at: null }).in("product_id", toClear);
-    }
+    // The ids travel in the address, so they go 200 at a time.
+    const clear = async (ids: string[]) => {
+      for (let i = 0; i < ids.length; i += 200)
+        await admin.from("product_inventory").update({ low_stock_alerted_at: null }).in("product_id", ids.slice(i, i + 200));
+    };
+    await clear(toClear);
     if (toAlert.length === 0) return;
 
     // Claim before sending: only rows still unmarked are ours, so two stock changes landing together
     // cannot both email the same product.
-    const { data: claimed, error: claimError } = await admin
-      .from("product_inventory")
-      .update({ low_stock_alerted_at: new Date().toISOString() })
-      .in("product_id", toAlert.map((r) => r.productId))
-      .is("low_stock_alerted_at", null)
-      .select("product_id");
-    if (claimError) throw new Error(claimError.message);
-    const mine = new Set(((claimed as { product_id: string }[]) ?? []).map((r) => r.product_id));
+    const mine = new Set<string>();
+    for (let i = 0; i < toAlert.length; i += 200) {
+      const { data: claimed, error: claimError } = await admin
+        .from("product_inventory")
+        .update({ low_stock_alerted_at: new Date().toISOString() })
+        .in("product_id", toAlert.slice(i, i + 200).map((r) => r.productId))
+        .is("low_stock_alerted_at", null)
+        .select("product_id");
+      if (claimError) {
+        await clear([...mine]);
+        throw new Error(claimError.message);
+      }
+      for (const r of (claimed as { product_id: string }[]) ?? []) mine.add(r.product_id);
+    }
     const items = toAlert.filter((r) => mine.has(r.productId));
     if (items.length === 0) return;
 
@@ -138,7 +152,7 @@ export function notifyLowStock(): Promise<void> {
       email: buildLowStockEmail({ items, businessName: business.displayName, siteUrl: siteUrl() }),
     });
     // Not delivered: release the claim so the next stock change tries again.
-    if (!result.ok) await admin.from("product_inventory").update({ low_stock_alerted_at: null }).in("product_id", [...mine]);
+    if (!result.ok) await clear([...mine]);
   });
 }
 
@@ -165,7 +179,7 @@ export async function runDailyReport(now: Date = new Date()): Promise<{ sent: bo
     .from("notification_settings")
     .update({ last_daily_report_on: day })
     .eq("id", true)
-    .or(`last_daily_report_on.is.null,last_daily_report_on.neq.${day}`)
+    .filter("last_daily_report_on", "isdistinct", day)
     .select("id");
   if (claimError) return { sent: false, reason: claimError.message };
   if (!claimed || claimed.length === 0) return { sent: false, reason: "already sent today" };

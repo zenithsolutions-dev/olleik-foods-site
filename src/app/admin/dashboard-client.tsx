@@ -296,6 +296,7 @@ export function DashboardClient({
                       {new Date(o.endsAt).toLocaleDateString("en-CA", {
                         month: "short",
                         day: "numeric",
+                        timeZone: "UTC", // a whole day, stored as UTC midnight
                       })}
                     </span>
                   ) : (

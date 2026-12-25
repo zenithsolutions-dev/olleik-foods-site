@@ -1,7 +1,7 @@
 "use client";
 
 import { Minus, Plus, ShoppingCart } from "lucide-react";
-import { useCart } from "./cart-context";
+import { MAX_LINES, useCart } from "./cart-context";
 
 // Add-to-cart control on catalog cards: a button that becomes a qty stepper
 // once the product is in the cart. Client-side only — prices and validity are
@@ -14,7 +14,7 @@ export function AddToCartButton({
   productId: string;
   disabled?: boolean; // CP-3b: unavailable product (is_available=false)
 }) {
-  const { qtyOf, add, setQty, ready } = useCart();
+  const { qtyOf, add, setQty, ready, lines } = useCart();
   const qty = qtyOf(productId);
 
   if (!ready) {
@@ -42,6 +42,10 @@ export function AddToCartButton({
         )}
       </div>
     );
+  }
+
+  if (qty === 0 && lines.length >= MAX_LINES) {
+    return <p className="mt-3 rounded-full border border-[var(--border)] px-4 py-2 text-center text-sm text-muted">Your cart is full ({MAX_LINES} products)</p>;
   }
 
   if (qty === 0) {

@@ -34,6 +34,10 @@ function ymdInZone(now: Date, timeZone: string): Ymd {
   return { y, m, d };
 }
 
+// Today's (or any instant's) calendar date in the business zone, as YYYY-MM-DD.
+const businessDayFormat = new Intl.DateTimeFormat("en-CA", { timeZone: BUSINESS_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" });
+export const businessDay = (at: Date) => businessDayFormat.format(at);
+
 // UTC instant of the given calendar date's midnight in `timeZone`. Two-pass
 // correction handles both DST transitions (unit-tested for both edges).
 export function zonedMidnightUTC(ymd: Ymd, timeZone: string = BUSINESS_TIME_ZONE): Date {

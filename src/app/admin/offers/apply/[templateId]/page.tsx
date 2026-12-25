@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/admin/require-admin";
 import Link from "next/link";
 import { fetchAdminOfferTemplates } from "@/lib/admin/offer-templates-data";
 import { fetchBulkTargets } from "@/lib/admin/bulk-offers-data";
@@ -14,6 +15,7 @@ export default async function BulkApplyPage({
 }: {
   params: Promise<{ templateId: string }>;
 }) {
+  await requireAdmin();
   const [{ templateId }, { templates }, targets] = await Promise.all([
     params,
     fetchAdminOfferTemplates(),

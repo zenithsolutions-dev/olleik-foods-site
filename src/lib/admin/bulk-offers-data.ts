@@ -1,6 +1,6 @@
 import "server-only";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { fetchAllRows } from "@/lib/supabase/fetch-all";
+import { fetchAllRows, throwUnlessMissing } from "@/lib/supabase/fetch-all";
 import type { OfferDiscountKind } from "@/lib/admin/types";
 import type { BulkCustomerInput } from "@/lib/admin/bulk-offers";
 
@@ -50,8 +50,10 @@ export async function fetchBulkTargets(): Promise<{
     ),
   ]);
 
+  // One missing part would make the preview promise wrong numbers.
+  throwUnlessMissing(ordersRes.error ?? cpRes.error ?? offersRes.error);
   if (custRes.error) {
-    console.error("[admin] bulk targets read failed:", custRes.error.message);
+    throwUnlessMissing(custRes.error);
     return { customers: [], live: true };
   }
 

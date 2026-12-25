@@ -140,6 +140,7 @@ export default function CartPage() {
                   <p className="text-xs text-muted">
                     {l.sku} · {l.unitSize} / {l.unit}
                   </p>
+                  {l.available && l.notice && <p className="text-xs text-amber-800">{l.notice}</p>}
                   <p className="mt-0.5 text-xs">
                     <span className="font-mono font-semibold text-brand-deep">
                       {formatMoney(l.unitPriceCents)}
@@ -162,16 +163,16 @@ export default function CartPage() {
                   <button
                     type="button"
                     aria-label={`Decrease ${l.name}`}
-                    onClick={() => cart.setQty(l.productId, l.qty - 1)}
+                    onClick={() => cart.setQty(l.productId, cart.qtyOf(l.productId) - 1)}
                     className="grid h-7 w-7 place-items-center rounded-full hover:bg-brand-mist"
                   >
                     <Minus size={13} />
                   </button>
-                  <span className="w-8 text-center text-sm font-semibold">{l.qty}</span>
+                  <span className="w-8 text-center text-sm font-semibold">{cart.qtyOf(l.productId)}</span>
                   <button
                     type="button"
                     aria-label={`Increase ${l.name}`}
-                    onClick={() => cart.setQty(l.productId, l.qty + 1)}
+                    onClick={() => cart.setQty(l.productId, cart.qtyOf(l.productId) + 1)}
                     className="grid h-7 w-7 place-items-center rounded-full hover:bg-brand-mist"
                   >
                     <Plus size={13} />

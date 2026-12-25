@@ -1,6 +1,6 @@
 import "server-only";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { fetchAllRows, fetchOrderRows } from "@/lib/supabase/fetch-all";
+import { fetchAllRows, fetchOrderRows, throwUnlessMissing } from "@/lib/supabase/fetch-all";
 import {
   aggregateDay,
   aggregateProfit,
@@ -11,6 +11,7 @@ import {
   type ProfitAggregates,
 } from "./dashboard-math";
 import {
+  businessDay,
   zonedDayStartUTC,
   zonedPreviousDayStartUTC,
   type ResolvedRange,
@@ -51,7 +52,7 @@ export async function fetchPendingNow(): Promise<{ count: number; cents: number 
     admin.from("orders").select("total_cents").eq("status", "new").order("id").range(from, to),
   );
   if (error) {
-    if (error.code !== "42P01") console.error("[admin] pending-now read failed:", error.message);
+    throwUnlessMissing(error);
     return { count: 0, cents: 0 };
   }
   const rows = (data as { total_cents: number }[]) ?? [];
@@ -117,18 +118,24 @@ export async function fetchDashboardStats(
           data: OrderRow[] | null;
           error: null;
         }),
-    admin
-      .from("customer_offers")
-      .select("id, title, starts_at, ends_at")
-      .eq("is_active", true)
-      .order("ends_at", { ascending: true, nullsFirst: false }),
+    fetchAllRows((from, to) =>
+      admin
+        .from("customer_offers")
+        .select("id, title, starts_at, ends_at")
+        .eq("is_active", true)
+        .or(`ends_at.is.null,ends_at.gte.${businessDay(now)}`) // ended offers keep the flag, and there are more of them every week
+        .order("ends_at", { ascending: true, nullsFirst: false })
+        .order("id")
+        .range(from, to),
+    ),
   ]);
 
   if (todayRes.error) {
-    if (todayRes.error.code !== "42P01")
-      console.error("[admin] dashboard today read failed:", todayRes.error.message);
+    throwUnlessMissing(todayRes.error);
     return { ...EMPTY_STATS, dayStartISO: todayStart.toISOString(), periodLabel, periodPreset };
   }
+
+  throwUnlessMissing(yesterdayRes.error ?? offersRes.error);
 
   const toRow = (r: OrderRow): DayOrderRow => ({
     status: r.status,
@@ -150,9 +157,8 @@ export async function fetchDashboardStats(
       fetchOrderRows(admin, "order_items", "order_id, product_id, qty, line_total_cents", acceptedIds),
       fetchOrderRows(admin, "order_item_costs", "order_id, product_id, cost_cents", acceptedIds),
     ]);
-    if (itemsRes.error) {
-      console.error("[admin] dashboard items read failed:", itemsRes.error.message);
-    } else {
+    throwUnlessMissing(itemsRes.error ?? costsRes.error);
+    if (!itemsRes.error) {
       const costKey = (o: string, p: string) => `${o}:${p}`;
       const costs = new Map(
         (((costsRes.data as { order_id: string; product_id: string; cost_cents: number | null }[]) ?? [])).map(

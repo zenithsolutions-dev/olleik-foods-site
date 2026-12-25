@@ -155,9 +155,9 @@ export function useLiveRefresh({
       const prev = sigRef.current;
       sigRef.current = sig;
       onSigRef.current?.(sig, prev);
-      if (prev !== null && prev !== sig && refreshOnChange) {
-        if (lock?.isLocked()) {
-          pendingRefreshRef.current = true; // applied the moment the lock frees
+      if (prev !== null && prev !== sig) {
+        if (!refreshOnChange || lock?.isLocked()) {
+          pendingRefreshRef.current = true; // applied the moment the lock frees, or back on a page that shows the data
         } else {
           applyRefresh();
         }
@@ -171,8 +171,9 @@ export function useLiveRefresh({
     };
     document.addEventListener("visibilitychange", onVisibility);
     const offFree = lock?.onFree(() => {
-      if (pendingRefreshRef.current && aliveRef.current) applyRefresh();
+      if (refreshOnChange && pendingRefreshRef.current && aliveRef.current) applyRefresh();
     });
+    if (refreshOnChange && pendingRefreshRef.current && !lock?.isLocked()) applyRefresh();
 
     tick(); // first poll now (establishes the baseline signature)
 

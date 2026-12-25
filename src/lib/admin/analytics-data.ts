@@ -1,6 +1,6 @@
 import "server-only";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { fetchAllRows } from "@/lib/supabase/fetch-all";
+import { fetchAllRows, fetchOrderRows, throwUnlessMissing } from "@/lib/supabase/fetch-all";
 import { REVENUE_STATUSES } from "./dashboard-math";
 import { bucketKeyFor, bucketOrdersFallback } from "./analytics-buckets";
 import type { CustomerSales, ProductSales } from "./analytics-math";
@@ -49,6 +49,7 @@ export async function fetchProductSales(range: {
       cost_cents: number | null;
       costed_lines: number;
       total_lines: number;
+      costed_revenue_cents?: number | null; // from migration 0022
     };
     return {
       source: "rpc",
@@ -60,6 +61,8 @@ export async function fetchProductSales(range: {
         units: Number(r.units),
         revenueCents: Number(r.revenue_cents),
         costCents: r.cost_cents == null ? null : Number(r.cost_cents),
+        costedRevenueCents:
+          r.costed_revenue_cents != null ? Number(r.costed_revenue_cents) : Number(r.costed_lines) === Number(r.total_lines) ? Number(r.revenue_cents) : null,
         costedLines: Number(r.costed_lines),
         totalLines: Number(r.total_lines),
       })),
@@ -69,17 +72,17 @@ export async function fetchProductSales(range: {
     console.error("[admin] analytics_product_sales failed:", error.message);
 
   // ---- fallback: aggregate in app code over raw rows ----
-  let q = admin
-    .from("orders")
-    .select(
-      "id, status, created_at, order_items(product_id, name, sku, qty, line_total_cents)",
-    )
-    .in("status", REVENUE_STATUSES as unknown as string[]);
-  if (range.startISO) q = q.gte("created_at", range.startISO);
-  if (range.endISO) q = q.lt("created_at", range.endISO);
-  const { data: orders, error: oErr } = await q.limit(FALLBACK_SCAN_LIMIT);
+  const { data: orders, error: oErr } = await fetchAllRows((from, to) => {
+    let q = admin
+      .from("orders")
+      .select("id, status, created_at, order_items(product_id, name, sku, qty, line_total_cents)")
+      .in("status", REVENUE_STATUSES as unknown as string[]);
+    if (range.startISO) q = q.gte("created_at", range.startISO);
+    if (range.endISO) q = q.lt("created_at", range.endISO);
+    return q.order("id").range(from, to);
+  });
   if (oErr) {
-    if (oErr.code !== "42P01") console.error("[admin] product-sales fallback failed:", oErr.message);
+    throwUnlessMissing(oErr);
     return { rows: [], source: "fallback", truncated: false };
   }
   type ORow = {
@@ -90,15 +93,11 @@ export async function fetchProductSales(range: {
   const orderIds = rows.map((r) => r.id);
   const costs = new Map<string, number | null>();
   if (orderIds.length > 0) {
-    // Chunk the id list to keep each request bounded.
-    for (let i = 0; i < orderIds.length; i += 200) {
-      const { data: costRows } = await admin
-        .from("order_item_costs")
-        .select("order_id, product_id, cost_cents")
-        .in("order_id", orderIds.slice(i, i + 200));
-      for (const c of ((costRows as { order_id: string; product_id: string; cost_cents: number | null }[]) ?? []))
-        costs.set(`${c.order_id}:${c.product_id}`, c.cost_cents);
-    }
+    const { data: costRows, error: costErr } = await fetchOrderRows<{ order_id: string; product_id: string; cost_cents: number | null }>(
+      admin, "order_item_costs", "order_id, product_id, cost_cents", orderIds,
+    );
+    throwUnlessMissing(costErr);
+    for (const c of costRows ?? []) costs.set(`${c.order_id}:${c.product_id}`, c.cost_cents);
   }
   const byProduct = new Map<string, ProductSales>();
   for (const o of rows) {
@@ -112,6 +111,7 @@ export async function fetchProductSales(range: {
           units: 0,
           revenueCents: 0,
           costCents: null,
+          costedRevenueCents: null,
           costedLines: 0,
           totalLines: 0,
         } as ProductSales);
@@ -121,6 +121,7 @@ export async function fetchProductSales(range: {
       const c = costs.get(`${o.id}:${i.product_id}`);
       if (c != null) {
         cur.costCents = (cur.costCents ?? 0) + i.qty * c;
+        cur.costedRevenueCents = (cur.costedRevenueCents ?? 0) + i.line_total_cents;
         cur.costedLines += 1;
       }
       byProduct.set(i.product_id, cur);
@@ -145,7 +146,7 @@ export async function fetchCustomerSales(range: {
     admin.from("customers").select("id, business_name, status").order("id").range(from, to),
   );
   if (custErr) {
-    console.error("[admin] analytics customers read failed:", custErr.message);
+    throwUnlessMissing(custErr);
     return { rows: [], source: "fallback", truncated: false };
   }
   const names = new Map(
@@ -181,15 +182,14 @@ export async function fetchCustomerSales(range: {
   if (error.code !== "42883" && error.code !== "PGRST202")
     console.error("[admin] analytics_customer_sales failed:", error.message);
 
-  let q = admin
-    .from("orders")
-    .select("customer_id, total_cents, created_at")
-    .in("status", REVENUE_STATUSES as unknown as string[]);
-  if (range.startISO) q = q.gte("created_at", range.startISO);
-  if (range.endISO) q = q.lt("created_at", range.endISO);
-  const { data: orders, error: oErr } = await q.limit(FALLBACK_SCAN_LIMIT);
+  const { data: orders, error: oErr } = await fetchAllRows((from, to) => {
+    let q = admin.from("orders").select("customer_id, total_cents, created_at").in("status", REVENUE_STATUSES as unknown as string[]);
+    if (range.startISO) q = q.gte("created_at", range.startISO);
+    if (range.endISO) q = q.lt("created_at", range.endISO);
+    return q.order("id").range(from, to);
+  });
   if (oErr) {
-    if (oErr.code !== "42P01") console.error("[admin] customer-sales fallback failed:", oErr.message);
+    throwUnlessMissing(oErr);
     return { rows: [], source: "fallback", truncated: false };
   }
   const byCustomer = new Map<string, CustomerSales>();
@@ -258,15 +258,14 @@ export async function fetchRevenueBuckets(
     console.error("[admin] analytics_revenue_buckets failed:", error.message);
 
   // ---- fallback: bucket raw rows in the app (pre-0015) ----
-  let q = admin
-    .from("orders")
-    .select("created_at, total_cents")
-    .in("status", REVENUE_STATUSES as unknown as string[]);
-  if (range.startISO) q = q.gte("created_at", range.startISO);
-  if (range.endISO) q = q.lt("created_at", range.endISO);
-  const { data: orders, error: oErr } = await q.limit(FALLBACK_SCAN_LIMIT);
+  const { data: orders, error: oErr } = await fetchAllRows((from, to) => {
+    let q = admin.from("orders").select("created_at, total_cents").in("status", REVENUE_STATUSES as unknown as string[]);
+    if (range.startISO) q = q.gte("created_at", range.startISO);
+    if (range.endISO) q = q.lt("created_at", range.endISO);
+    return q.order("id").range(from, to);
+  });
   if (oErr) {
-    if (oErr.code !== "42P01") console.error("[admin] revenue-buckets fallback failed:", oErr.message);
+    throwUnlessMissing(oErr);
     return { sums: [], source: "fallback", truncated: false };
   }
   const rows = ((orders as { created_at: string; total_cents: number }[]) ?? []).map((o) => ({

@@ -8,6 +8,7 @@ import { getAdminAccess } from "@/lib/admin/require-admin";
 import { fetchNewOrderCount } from "@/lib/admin/orders-data";
 import { signOutAdmin } from "./actions";
 import { getBusinessIdentity } from "@/lib/business";
+import { NoAnswerBar } from "@/components/no-answer-bar";
 
 export const metadata = {
   title: "Admin",
@@ -27,6 +28,7 @@ export default async function AdminLayout({
     <AdminProvider>
       {/* CP-3d: the refresh lock (defers in-place refreshes while an admin is
           mid-action) and the single 15s order poller (badge/chime/title). */}
+      <NoAnswerBar />
       <RefreshLockProvider>
       <OrderAlertsProvider>
       <div className="flex min-h-screen bg-[#f7f4eb]">

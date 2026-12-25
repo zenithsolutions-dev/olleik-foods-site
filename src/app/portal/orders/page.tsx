@@ -4,7 +4,7 @@ import { fetchMyOrders } from "@/lib/portal/portal-data";
 import { formatMoney } from "@/lib/portal/format";
 import { StatusChip } from "./status-chip";
 import { PortalOrdersLive } from "../orders-live";
-import { rangeQueryString, resolveDateRange, type RangeSearchParams } from "@/lib/dates";
+import { BUSINESS_TIME_ZONE, rangeQueryString, resolveDateRange, type RangeSearchParams } from "@/lib/dates";
 import { DateRangeFilter } from "@/components/date-range-filter";
 
 export const dynamic = "force-dynamic";
@@ -83,6 +83,7 @@ export default async function PortalOrdersPage({
                     year: "numeric",
                     month: "short",
                     day: "numeric",
+                    timeZone: BUSINESS_TIME_ZONE,
                   })}{" "}
                   · {o.itemCount} {o.itemCount === 1 ? "item" : "items"} · {o.fulfillment}
                 </p>

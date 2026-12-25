@@ -1,6 +1,7 @@
 import "server-only";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { signInUnknown } from "@/lib/supabase/sign-in-check";
 import { isAllowedAdmin, isOwner } from "./auth";
 
 // Authoritative server-side admin check. Call this in admin server components /
@@ -22,7 +23,9 @@ export async function requireAdmin(): Promise<string | null> {
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
+    error,
   } = await supabase.auth.getUser();
+  if (signInUnknown(error)) throw new Error("The sign-in check did not answer.");
 
   if (!isAllowedAdmin(user?.email)) {
     redirect("/admin-login");

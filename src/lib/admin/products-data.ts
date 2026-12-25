@@ -1,6 +1,6 @@
 import "server-only";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { fetchAllRows } from "@/lib/supabase/fetch-all";
+import { fetchAllRows, throwUnlessMissing } from "@/lib/supabase/fetch-all";
 import type { Product, ProductUnit } from "./types";
 import { SEED_DATA } from "./mock-data";
 
@@ -43,7 +43,7 @@ export async function fetchAdminProducts(): Promise<AdminProducts> {
   );
 
   if (error) {
-    console.error("[admin] failed to load products:", error.message);
+    throwUnlessMissing(error);
     return { products: [], live: true };
   }
 
@@ -86,7 +86,7 @@ export async function fetchProductCounts(): Promise<{
       .is("product_costs", null),
   ]);
   const error = total.error ?? active.error ?? withoutCost.error;
-  if (error) console.error("[admin] failed to count products:", error.code, error.message);
+  throwUnlessMissing(error);
   return {
     total: total.count ?? 0,
     active: active.count ?? 0,

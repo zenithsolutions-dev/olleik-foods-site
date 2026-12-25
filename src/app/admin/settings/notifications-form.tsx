@@ -82,7 +82,7 @@ export function NotificationsForm({
             <label htmlFor="daily_report_hour" className="block text-sm font-medium text-foreground">
               Send at
             </label>
-            <select id="daily_report_hour" name="daily_report_hour" defaultValue={v.daily_report_hour} aria-describedby="hour-hint" className={inputCls}>
+            <select key={v.daily_report_hour} id="daily_report_hour" name="daily_report_hour" defaultValue={v.daily_report_hour} aria-describedby="hour-hint" className={inputCls}>
               {Array.from({ length: 24 }, (_, hour) => (
                 <option key={hour} value={hour}>
                   {hourLabel(hour)}

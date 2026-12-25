@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/admin/require-admin";
 import { LeadsClient } from "./leads-client";
 import { MessagesList } from "./messages-list";
 import { fetchAdminLeads, fetchAdminMessages } from "@/lib/admin/leads-data";
@@ -11,6 +12,7 @@ export default async function LeadsPage({
 }: {
   searchParams: Promise<RangeSearchParams>;
 }) {
+  await requireAdmin();
   // CP-5: bound by submission date (default All time).
   const range = resolveDateRange(await searchParams);
   const [{ leads, live }, messages] = await Promise.all([fetchAdminLeads(), fetchAdminMessages()]);

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Inbox } from "lucide-react";
 import { formatMoney } from "@/lib/admin/store";
+import { BUSINESS_TIME_ZONE } from "@/lib/dates";
 import type { AdminOrderSummary } from "@/lib/admin/orders-data";
 import type { OrderStatus } from "@/lib/portal/portal-data";
 
@@ -44,6 +45,8 @@ export function OrdersClient({
     [orders, tab],
   );
 
+  const total = Object.values(countsByStatus).reduce((n, c) => n + c, 0);
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -60,7 +63,7 @@ export function OrdersClient({
 
       <div className="flex flex-wrap gap-1.5">
         {TABS.map((t) => {
-          const count = t.key === "all" ? orders.length : countsByStatus[t.key];
+          const count = t.key === "all" ? total : countsByStatus[t.key];
           return (
             <button
               key={t.key}
@@ -82,6 +85,12 @@ export function OrdersClient({
           );
         })}
       </div>
+
+      {total > orders.length && (
+        <p className="text-xs text-muted">
+          Showing {orders.length} of {total} orders: every open one and the newest finished ones. Choose a shorter period to see older ones.
+        </p>
+      )}
 
       {visible.length === 0 ? (
         <div className="grid place-items-center rounded-2xl border border-dashed border-[var(--border)] bg-surface p-14 text-center">
@@ -117,6 +126,7 @@ export function OrdersClient({
                     day: "numeric",
                     hour: "numeric",
                     minute: "2-digit",
+                    timeZone: BUSINESS_TIME_ZONE,
                   })}{" "}
                   · {o.itemCount} {o.itemCount === 1 ? "item" : "items"} · {o.fulfillment}
                 </p>

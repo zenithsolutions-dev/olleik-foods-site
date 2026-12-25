@@ -2,6 +2,7 @@
 // import this module directly (the dashboard-math/dates pattern): the module
 // the suite tests is the module Next ships.
 import { offerIsActiveNow } from "../pricing.ts";
+import { businessDay } from "../dates.ts";
 import type { OfferDiscountKind } from "./types";
 
 // CP-8a pure offers-overview logic — no IO, callers pass `now` (the lib/pricing
@@ -28,8 +29,8 @@ export function offerEndsWithin(
   hours: number,
 ): boolean {
   if (o.endsAt == null) return false; // no end date = never "expiring"
-  const end = new Date(o.endsAt).getTime();
-  return end > now.getTime() && end <= now.getTime() + hours * 3600_000;
+  const last = o.endsAt.slice(0, 10); // the last day, itself included
+  return last >= businessDay(now) && last <= businessDay(new Date(now.getTime() + hours * 3600_000));
 }
 
 export type OverviewOffer = {
@@ -86,19 +87,19 @@ export function buildOffersOverview(offers: OverviewOffer[], now: Date): OffersO
     .sort((a, b) => a.customerName.localeCompare(b.customerName));
 
   const scheduled = offers
-    .filter((o) => o.isActive && o.startsAt != null && new Date(o.startsAt) > now)
+    .filter((o) => o.isActive && o.startsAt != null && o.startsAt.slice(0, 10) > businessDay(now))
     .sort((a, b) => (a.startsAt ?? "").localeCompare(b.startsAt ?? ""));
 
-  const cutoff = now.getTime() - RECENTLY_ENDED_DAYS * 24 * 3600_000;
+  const cutoff = businessDay(new Date(now.getTime() - RECENTLY_ENDED_DAYS * 24 * 3600_000));
   const recentlyEnded = offers
     .filter(
       (o) =>
         !offerIsActiveNow(o, now) &&
         o.endsAt != null &&
-        new Date(o.endsAt).getTime() < now.getTime() &&
-        new Date(o.endsAt).getTime() >= cutoff &&
+        o.endsAt.slice(0, 10) < businessDay(now) &&
+        o.endsAt.slice(0, 10) >= cutoff &&
         // A scheduled-again offer isn't "ended"; window math above handles it.
-        !(o.startsAt != null && new Date(o.startsAt) > now),
+        !(o.startsAt != null && o.startsAt.slice(0, 10) > businessDay(now)),
     )
     .sort((a, b) => (b.endsAt ?? "").localeCompare(a.endsAt ?? ""));
 

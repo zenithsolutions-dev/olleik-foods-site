@@ -1,6 +1,6 @@
 import "server-only";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { fetchAllRows } from "@/lib/supabase/fetch-all";
+import { fetchAllRows, throwUnlessMissing } from "@/lib/supabase/fetch-all";
 import type { Lead, LeadStatus } from "./types";
 import { SEED_DATA } from "./mock-data";
 
@@ -42,9 +42,7 @@ export async function fetchAdminLeads(): Promise<AdminLeads> {
   );
 
   if (error) {
-    // Surface in server logs; show an empty live list rather than masking the
-    // problem with seed data.
-    console.error("[admin] failed to load leads:", error.message);
+    throwUnlessMissing(error);
     return { leads: [], live: true };
   }
 
@@ -145,7 +143,7 @@ export async function fetchApprovedLeadsForConversion(): Promise<{ leads: Lead[]
     .order("submitted_at", { ascending: false });
 
   if (error) {
-    console.error("[admin] failed to load approved leads:", error.message);
+    throwUnlessMissing(error);
     return { leads: [], live: true };
   }
 

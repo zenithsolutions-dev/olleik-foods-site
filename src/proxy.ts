@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { isAllowedAdmin } from "@/lib/admin/auth";
+import { signInUnknown } from "@/lib/supabase/sign-in-check";
 
 // Next.js 16: `middleware` was renamed to `proxy` (see node_modules/next docs).
 // This gates the /admin panel: an unauthenticated or non-allowlisted visitor is
@@ -42,7 +43,12 @@ export async function proxy(request: NextRequest) {
   // in server code.
   const {
     data: { user },
+    error,
   } = await supabase.auth.getUser();
+  // Not known, or a button of an open page: requireAdmin/requireCustomer in every page and action behind this
+  // decides (scripts/test-admin-roles.mjs checks that none is without). A redirect of the action call itself
+  // would only leave its button on "Saving…".
+  if (signInUnknown(error) || (request.method === "POST" && request.headers.has("next-action"))) return response;
 
   const path = request.nextUrl.pathname;
   const isPortal = path === "/portal" || path.startsWith("/portal/");

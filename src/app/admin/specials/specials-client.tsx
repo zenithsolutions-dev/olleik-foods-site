@@ -177,6 +177,7 @@ function SpecialForm({ initial, products, onClose }: { initial: SpecialFormValue
     <form action={action} className="max-w-2xl space-y-5 rounded-xl border border-[var(--border)] bg-surface p-5 sm:p-6">
       <h2 className="font-display text-xl font-semibold text-brand-deep">{isNew ? "New special" : "Edit special"}</h2>
       <input type="hidden" name="id" value={initial.id} />
+      <input type="hidden" name="opened" value={JSON.stringify(initial)} />
 
       <div>
         <label htmlFor="product_id" className="block text-sm font-medium text-foreground">

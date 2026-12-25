@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/admin/require-admin";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { fetchApprovedLeadsForConversion } from "@/lib/admin/leads-data";
@@ -6,6 +7,7 @@ import { AddCustomerClient } from "./add-customer-client";
 export const dynamic = "force-dynamic";
 
 export default async function NewCustomerPage() {
+  await requireAdmin();
   const { leads, live } = await fetchApprovedLeadsForConversion();
 
   return (

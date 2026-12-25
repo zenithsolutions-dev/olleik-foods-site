@@ -1,5 +1,6 @@
 "use client";
 
+import { dollarsToCents } from "@/lib/admin/dollars";
 import Link from "next/link";
 import { useState } from "react";
 import { Plus, Pencil, Archive, RotateCcw, Users } from "lucide-react";
@@ -200,10 +201,7 @@ export function DiscountFields({
           <div className="inline-flex items-center gap-1">
             {!isPercent && <span className="text-sm text-muted">$</span>}
             <input
-              type="number"
-              min="0"
-              max={isPercent ? "100" : undefined}
-              step={isPercent ? "1" : "0.01"}
+              inputMode="decimal"
               value={valueText}
               onChange={(e) => setValueText(e.target.value)}
               className={fieldCls}
@@ -224,9 +222,9 @@ export function parseDiscountValue(
   valueText: string,
 ): number | null {
   if (!kind) return null;
-  const n = parseFloat(valueText);
-  if (!Number.isFinite(n)) return NaN; // caller validates
-  return kind === "percent" ? Math.round(n) : Math.round(n * 100);
+  const cents = dollarsToCents(valueText);
+  if (cents === null) return NaN; // caller validates
+  return kind === "percent" ? Math.round(cents / 100) : cents;
 }
 
 // Inverse: stored value -> editor text (dollars for money kinds).
@@ -272,7 +270,7 @@ function TemplateModal({
       role="dialog"
       aria-modal="true"
       className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-brand-deep/40 p-6 backdrop-blur-sm"
-      onClick={onClose}
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <form
         onSubmit={submit}

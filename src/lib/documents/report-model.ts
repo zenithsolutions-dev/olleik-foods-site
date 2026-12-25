@@ -242,9 +242,9 @@ export function buildReportModel(args: {
         // Derived from the SAME analytics rows the best-sellers section uses
         // — one aggregation, two projections.
         const ranked = rankProducts(inputs.productSales, "revenue");
-        const costed = ranked.filter((r) => r.costCents != null);
+        const costed = ranked.filter((r) => r.profitCents != null);
         const revenue = ranked.reduce((n, r) => n + r.revenueCents, 0);
-        const costedRevenue = costed.reduce((n, r) => n + r.revenueCents, 0);
+        const costedRevenue = costed.reduce((n, r) => n + (r.costedRevenueCents as number), 0);
         const cost = costed.length > 0 ? costed.reduce((n, r) => n + (r.costCents as number), 0) : null;
         const profit = cost != null ? costedRevenue - cost : null;
         const linesTotal = ranked.reduce((n, r) => n + r.totalLines, 0);

@@ -1,6 +1,8 @@
 // Owner level: cost and profit are for owners only. Admins are ADMIN_EMAILS; owners are the subset in
 // OWNER_EMAILS. An unset OWNER_EMAILS means every admin is an owner (a one-person business needs no setup).
 //   node scripts/test-local.mjs admin-roles
+import { readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { isAllowedAdmin, isOwner } from "../src/lib/admin/auth.ts";
 
 let failed = 0;
@@ -35,6 +37,18 @@ withEnv("dad@x.test", "   ", () => {
 withEnv("", "dad@x.test", () => {
   check("no admins configured: nobody is an owner (fail closed)", isOwner("dad@x.test") === false);
 });
+
+// A layout does not protect the page inside it: Next.js draws both at once, and proxy.ts lets some calls through.
+for (const area of ["admin", "portal"]) {
+  const root = fileURLToPath(new URL(`../src/app/${area}/`, import.meta.url));
+  const open = readdirSync(root, { recursive: true })
+    .filter((f) => /(^|\/)page\.tsx$/.test(f))
+    .filter((f) => {
+      const code = readFileSync(root + f, "utf8");
+      return !code.startsWith('"use client"') && !/await (requireAdmin|requireOwner|getAdminAccess|requireCustomer)\(|requireAdmin\(\),|requireCustomer\(\),/.test(code);
+    });
+  check(`every ${area} page checks the visitor itself${open.length ? `: not ${open.join(", ")}` : ""}`, open.length === 0);
+}
 
 console.log(failed ? `\n${failed} FAILED` : "\nALL PASS");
 process.exitCode = failed ? 1 : 0;

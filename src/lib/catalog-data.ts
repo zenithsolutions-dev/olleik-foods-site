@@ -1,4 +1,5 @@
 import "server-only";
+import { throwUnlessMissing } from "@/lib/supabase/fetch-all";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { slugify } from "./catalog";
 import { SEED_DATA } from "./admin/mock-data";
@@ -157,7 +158,7 @@ export async function fetchPublicCategory(slug: string): Promise<PublicCategory 
     .select(CATEGORY_COLUMNS)
     .order("name", { ascending: true });
   if (catErr) {
-    console.error("[catalog] failed to load public catalog:", catErr.message);
+    throwUnlessMissing(catErr);
     return undefined;
   }
   const category = (cats as CatRow[]).find((c) => slugify(c.name) === slug);
@@ -171,7 +172,7 @@ export async function fetchPublicCategory(slug: string): Promise<PublicCategory 
     .in("category_id", tree.map((c) => c.id))
     .order("name", { ascending: true });
   if (prodErr) {
-    console.error("[catalog] failed to load public catalog:", prodErr.message);
+    throwUnlessMissing(prodErr);
     return undefined;
   }
   return group(tree, prods as ProdRow[]).find((c) => c.id === category.id);

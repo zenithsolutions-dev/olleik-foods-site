@@ -62,9 +62,9 @@ const daysAgo = (n) => new Date(NOW.getTime() - n * 86400_000).toISOString();
 console.log("--- ranking, ties, profit sinking ---");
 {
   const rows = [
-    { productId: "a", name: "Alpha", sku: "A", units: 10, revenueCents: 5000, costCents: 3000, costedLines: 2, totalLines: 2 },
-    { productId: "b", name: "Beta", sku: "B", units: 3, revenueCents: 9000, costCents: 2000, costedLines: 1, totalLines: 2 },
-    { productId: "c", name: "Carol", sku: "C", units: 10, revenueCents: 5000, costCents: null, costedLines: 0, totalLines: 1 },
+    { productId: "a", name: "Alpha", sku: "A", units: 10, revenueCents: 5000, costCents: 3000, costedRevenueCents: 5000, costedLines: 2, totalLines: 2 },
+    { productId: "b", name: "Beta", sku: "B", units: 3, revenueCents: 9000, costCents: 2000, costedRevenueCents: 4500, costedLines: 1, totalLines: 2 },
+    { productId: "c", name: "Carol", sku: "C", units: 10, revenueCents: 5000, costCents: null, costedRevenueCents: null, costedLines: 0, totalLines: 1 },
   ];
   const byRevenue = rankProducts(rows, "revenue");
   note(byRevenue[0].productId === "b", "revenue sort: Beta ($90) first");
@@ -78,6 +78,8 @@ console.log("--- ranking, ties, profit sinking ---");
     "profit sort: no-cost product sinks to the bottom (a figure we don't have can't outrank one we do)");
   note(byProfit.find((r) => r.productId === "b").profitIncomplete === true,
     "partially-costed product is flagged profitIncomplete (the on-screen warning)");
+  note(byProfit.find((r) => r.productId === "b").profitCents === 2500,
+    "partially-costed product: profit = revenue of the COSTED lines ($45) minus their cost ($20), not all revenue minus part of the cost");
   note(byProfit.find((r) => r.productId === "a").profitCents === 2000 &&
     byProfit.find((r) => r.productId === "a").profitIncomplete === false,
     "fully-costed product: exact profit, no flag");
@@ -92,7 +94,7 @@ console.log("\n--- slow movers: zero included, age carried ---");
     { productId: "fresh", name: "Fresh", sku: "F", isActive: true, createdAt: daysAgo(2) },
     { productId: "inactive", name: "Off", sku: "O", isActive: false, createdAt: daysAgo(300) },
   ];
-  const sales = [{ productId: "sold", name: "Sold", sku: "S", units: 7, revenueCents: 700, costCents: null, costedLines: 0, totalLines: 1 }];
+  const sales = [{ productId: "sold", name: "Sold", sku: "S", units: 7, revenueCents: 700, costCents: null, costedRevenueCents: null, costedLines: 0, totalLines: 1 }];
   const rows = buildSlowMovers(catalogue, sales, { periodStartUTC: new Date(daysAgo(30)), now: NOW });
   note(rows.length === 3 && rows.some((r) => r.productId === "dead" && r.units === 0),
     "zero-movement ACTIVE product is present with units 0 (the left join is the point); inactive excluded");

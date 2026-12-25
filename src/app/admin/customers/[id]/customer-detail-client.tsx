@@ -1,5 +1,6 @@
 "use client";
 
+import { dollarsToCents, percentFrom } from "@/lib/admin/dollars";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import {
@@ -15,7 +16,8 @@ import {
 } from "lucide-react";
 import { formatMoney } from "@/lib/admin/store";
 import { formatDiscount } from "@/lib/admin/offers-format";
-import { applyOffersToPrice, offerAppliesToProduct } from "@/lib/pricing";
+import { applyOffersToPrice, offerAppliesToProduct, offerIsActiveNow } from "@/lib/pricing";
+import { businessDay } from "@/lib/dates";
 import { summarizeApplyEffect } from "@/lib/admin/offers-overview";
 import type {
   Category,
@@ -309,10 +311,10 @@ export function CustomerDetailClient({
     return result.ok;
   }
 
-  async function handleEditSave(values: CustomerInput) {
+  async function handleEditSave(_values: CustomerInput, changed: Partial<CustomerInput>) {
     setSaving(true);
     setEditError(null);
-    const result = await updateCustomer(customer.id, values);
+    const result = await updateCustomer(customer.id, changed);
     setSaving(false);
     if (!result.ok) {
       setEditError(result.message);
@@ -414,8 +416,8 @@ export function CustomerDetailClient({
       const fx = summarizeApplyEffect(rows, overrides.endsAt);
       if (fx.affectedCount === 0) {
         setNotice(
-          newOffer.startsAt && new Date(newOffer.startsAt) > now
-            ? `Applied "${name}" — scheduled: it starts ${new Date(newOffer.startsAt).toLocaleDateString("en-CA", { dateStyle: "medium" })} and changes no price until then.`
+          newOffer.startsAt && newOffer.startsAt.slice(0, 10) > businessDay(now)
+            ? `Applied "${name}" — scheduled: it starts ${new Date(newOffer.startsAt).toLocaleDateString("en-CA", { dateStyle: "medium", timeZone: "UTC" })} and changes no price until then.`
             : `Applied "${name}" — but it lowers NO price right now (existing prices are already at or below it). Nothing changed for the customer.`,
         );
       } else {
@@ -426,7 +428,7 @@ export function CustomerDetailClient({
               ? ` (e.g. ${fx.example.name} ${formatMoney(fx.example.beforeCents)} → ${formatMoney(fx.example.afterCents)})`
               : "") +
             (fx.endsAt
-              ? ` until ${new Date(fx.endsAt).toLocaleDateString("en-CA", { dateStyle: "medium" })}.`
+              ? ` until ${new Date(fx.endsAt).toLocaleDateString("en-CA", { dateStyle: "medium", timeZone: "UTC" })}.`
               : " — no end date: it runs until you deactivate it."),
         );
       }
@@ -834,10 +836,8 @@ export function CustomerDetailClient({
               const liveEnds = offers
                 .filter(
                   (o) =>
-                    o.isActive &&
                     o.endsAt &&
-                    new Date(o.endsAt) > new Date() &&
-                    (!o.startsAt || new Date(o.startsAt) <= new Date()),
+                    offerIsActiveNow({ isActive: o.isActive, startsAt: o.startsAt ?? null, endsAt: o.endsAt }, new Date()),
                 )
                 .map((o) => o.endsAt as string)
                 .sort();
@@ -849,7 +849,7 @@ export function CustomerDetailClient({
                       : `${discounted.length} of ${assigned.length} assigned products are discounted right now.`}
                   </span>{" "}
                   {liveEnds.length > 0 &&
-                    `Soonest expiry: ${new Date(liveEnds[0]).toLocaleDateString("en-CA", { dateStyle: "medium" })}.`}{" "}
+                    `Soonest expiry: ${new Date(liveEnds[0]).toLocaleDateString("en-CA", { dateStyle: "medium", timeZone: "UTC" })}.`}{" "}
                   <Link href="/admin/offers?tab=running" className="font-medium text-brand hover:text-accent">
                     All running offers →
                   </Link>
@@ -1046,10 +1046,7 @@ function MarginCard({
           {editing && (
             <div className="flex items-center gap-2">
               <input
-                type="number"
-                min="0"
-                max="500"
-                step="0.01"
+                inputMode="decimal"
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
                 placeholder="15"
@@ -1061,7 +1058,7 @@ function MarginCard({
                 type="button"
                 disabled={busy || value.trim() === ""}
                 onClick={async () => {
-                  const ok = await onSave(parseFloat(value));
+                  const ok = await onSave(percentFrom(value));
                   if (ok) setEditing(false);
                 }}
                 className="rounded-full bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:bg-accent-deep disabled:opacity-50"
@@ -1132,6 +1129,11 @@ function CustomerProductRow({
     row.priceCents != null ? (row.priceCents / 100).toFixed(2) : "",
   );
 
+  const openEditor = () => {
+    setValue(row.priceCents != null ? (row.priceCents / 100).toFixed(2) : "");
+    setEditing(true);
+  };
+
   const effective = row.priceCents ?? row.listPriceCents;
   const delta = row.priceCents != null ? effective - row.listPriceCents : 0;
 
@@ -1169,9 +1171,7 @@ function CustomerProductRow({
           <div className="inline-flex items-center gap-1">
             <span className="text-xs text-muted">$</span>
             <input
-              type="number"
-              step="0.01"
-              min="0"
+              inputMode="decimal"
               value={value}
               onChange={(e) => setValue(e.target.value)}
               placeholder={(row.listPriceCents / 100).toFixed(2)}
@@ -1182,8 +1182,12 @@ function CustomerProductRow({
               type="button"
               disabled={busy}
               onClick={() => {
-                const cents = value.trim() === "" ? null : Math.round(parseFloat(value) * 100);
-                onSet(cents);
+                const cents = dollarsToCents(value);
+                if (cents === null && value.trim() !== "") {
+                  window.alert("Write the price as a number like 12.50 (a dot, no comma or spaces). Empty = the list price.");
+                  return;
+                }
+                if (cents !== row.priceCents) onSet(cents);
                 setEditing(false);
               }}
               className="text-xs font-medium text-brand hover:text-accent disabled:opacity-50"
@@ -1200,7 +1204,7 @@ function CustomerProductRow({
           // click-to-edit the underlying custom price.
           <button
             type="button"
-            onClick={() => setEditing(true)}
+            onClick={openEditor}
             title={priced.appliedTitle ? `Offer: ${priced.appliedTitle}` : "Offer applied"}
             className="font-mono font-semibold hover:opacity-80"
           >
@@ -1212,7 +1216,7 @@ function CustomerProductRow({
         ) : (
           <button
             type="button"
-            onClick={() => setEditing(true)}
+            onClick={openEditor}
             className="font-mono font-semibold text-foreground hover:text-accent"
           >
             {formatMoney(effective)}
@@ -1298,14 +1302,14 @@ function BulkPriceBar({
 
   function apply() {
     if (kind === "set") {
-      const cents = Math.round(parseFloat(value) * 100);
-      if (!Number.isFinite(cents) || cents < 0) {
-        window.alert("Enter a valid price (0 or more).");
+      const cents = dollarsToCents(value);
+      if (cents === null) {
+        window.alert("Write the price as a number like 12.50 (a dot, no comma or spaces).");
         return;
       }
       onApply({ kind: "set", priceCents: cents });
     } else if (kind === "percentOff") {
-      const pct = parseFloat(value);
+      const pct = percentFrom(value);
       if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
         window.alert("Enter a percent between 0 and 100.");
         return;
@@ -1332,10 +1336,7 @@ function BulkPriceBar({
         <div className="inline-flex items-center gap-1">
           {kind === "set" && <span className="text-xs text-muted">$</span>}
           <input
-            type="number"
-            step={kind === "set" ? "0.01" : "1"}
-            min="0"
-            max={kind === "percentOff" ? "100" : undefined}
+            inputMode="decimal"
             value={value}
             onChange={(e) => setValue(e.target.value)}
             placeholder={kind === "set" ? "0.00" : "0"}
@@ -1489,7 +1490,7 @@ function OfferModal({
       role="dialog"
       aria-modal="true"
       className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-brand-deep/40 p-6 backdrop-blur-sm"
-      onClick={onClose}
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <form
         onSubmit={submit}
@@ -1625,7 +1626,7 @@ function AddProductsPicker({
       role="dialog"
       aria-modal="true"
       className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-brand-deep/40 p-6 backdrop-blur-sm"
-      onClick={onClose}
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
         onClick={(e) => e.stopPropagation()}

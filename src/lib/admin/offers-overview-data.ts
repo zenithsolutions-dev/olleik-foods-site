@@ -1,13 +1,13 @@
 import "server-only";
+import { fetchAllRows, throwUnlessMissing } from "@/lib/supabase/fetch-all";
 import { getAdminClient } from "@/lib/supabase/admin";
 import type { OfferDiscountKind } from "@/lib/admin/types";
 import type { BatchRowInput } from "@/lib/admin/bulk-offers";
 import type { OverviewOffer } from "@/lib/admin/offers-overview";
 
 // CP-8a "Running now" read (ADMIN ONLY — service role). ONE query over
-// customer_offers joined to customer/product names; the table holds dozens of
-// rows (offers are applied by hand, one merchant), so a full read with no new
-// index is the honest sizing. Grouping/urgency is pure logic in
+// customer_offers joined to customer/product names; a bulk offer adds one
+// row per customer and ended ones stay, so it is read page by page. Grouping/urgency is pure logic in
 // offers-overview.ts — this file only fetches and flattens.
 
 export async function fetchOffersOverviewRows(): Promise<{
@@ -18,15 +18,18 @@ export async function fetchOffersOverviewRows(): Promise<{
   const admin = getAdminClient();
   if (!admin) return { offers: [], batches: [], migrationApplied: true };
 
-  const { data, error } = await admin
-    .from("customer_offers")
-    .select(
-      "id, customer_id, title, product_id, discount_kind, discount_value, is_active, starts_at, ends_at, created_at, customers(business_name), products(name, sku)",
-    )
-    .order("created_at", { ascending: false })
-    .limit(1000);
+  const { data, error } = await fetchAllRows((from, to) =>
+    admin
+      .from("customer_offers")
+      .select(
+        "id, customer_id, title, product_id, discount_kind, discount_value, is_active, starts_at, ends_at, created_at, customers(business_name), products(name, sku)",
+      )
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(from, to),
+  );
   if (error) {
-    if (error.code !== "42P01") console.error("[admin] offers overview read failed:", error.message);
+    throwUnlessMissing(error);
     return { offers: [], batches: [], migrationApplied: error.code !== "42P01" };
   }
 
@@ -50,13 +53,12 @@ export async function fetchOffersOverviewRows(): Promise<{
   // applied yet; pre-0013 this errors 42703 and batch info simply hides).
   const batchInfo = new Map<string, { batchId: string; batchSize: number | null }>();
   {
-    const { data: bRows, error: bErr } = await admin
-      .from("customer_offers")
-      .select("id, batch_id, batch_size")
-      .not("batch_id", "is", null);
+    const { data: bRows, error: bErr } = await fetchAllRows((from, to) =>
+      admin.from("customer_offers").select("id, batch_id, batch_size").not("batch_id", "is", null).order("id").range(from, to),
+    );
     if (bErr) {
       if (bErr.code !== "42703" && bErr.code !== "42P01")
-        console.error("[admin] offer batch read failed:", bErr.message);
+        throwUnlessMissing(bErr);
     } else {
       for (const b of ((bRows as { id: string; batch_id: string; batch_size: number | null }[]) ?? []))
         batchInfo.set(b.id, { batchId: b.batch_id, batchSize: b.batch_size });

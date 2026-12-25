@@ -83,7 +83,7 @@ export default async function ContactPage({
                   ✓
                 </span>
                 <h2 className="font-display mt-5 text-2xl font-semibold tracking-tight text-brand-deep">
-                  Thanks — your message is on its way.
+                  {sent === "news" ? "Thanks — you’re on the list." : "Thanks — your message is on its way."}
                 </h2>
                 <p className="mx-auto mt-3 max-w-md text-[15px] leading-relaxed text-muted">
                   We&apos;ll be in touch shortly. For anything urgent about an

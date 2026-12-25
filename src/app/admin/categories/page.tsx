@@ -1,9 +1,11 @@
+import { requireAdmin } from "@/lib/admin/require-admin";
 import { CategoriesClient } from "./categories-client";
 import { fetchAdminCategories } from "@/lib/admin/categories-data";
 
 export const dynamic = "force-dynamic";
 
 export default async function CategoriesPage() {
+  await requireAdmin();
   const { categories, counts, live } = await fetchAdminCategories();
 
   return (

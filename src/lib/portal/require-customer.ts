@@ -1,6 +1,7 @@
 import "server-only";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { signInUnknown } from "@/lib/supabase/sign-in-check";
 import type { CustomerStatus, PaymentTerms } from "@/lib/admin/types";
 
 // Authoritative customer gate — the portal's analog of requireAdmin(). Uses the
@@ -29,7 +30,9 @@ export async function requireCustomer(): Promise<PortalCustomer> {
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
+    error: authError,
   } = await supabase.auth.getUser();
+  if (signInUnknown(authError)) throw new Error("The sign-in check did not answer.");
   if (!user) redirect("/login");
 
   // RLS already restricts this to the caller's own row; the user_id filter is
@@ -42,7 +45,7 @@ export async function requireCustomer(): Promise<PortalCustomer> {
 
   if (error) {
     console.error("[portal] requireCustomer read failed:", error.message);
-    redirect("/login?status=pending");
+    throw new Error("The account could not be read.");
   }
 
   const row = rows?.[0];

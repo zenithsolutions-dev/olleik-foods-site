@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { Eye, Search, X, AlertTriangle } from "lucide-react";
 import type { Category, Product, VisibilityMode } from "@/lib/admin/types";
 import type { CustomerVisibility } from "@/lib/admin/visibility-data";
-import { setCustomerVisibility, setHiddenProducts } from "../visibility-actions";
+import { setCustomerVisibility, setProductHidden } from "../visibility-actions";
 
 // CP-2: what this customer may BROWSE. The card edits configuration only —
 // enforcement is the products RLS policy (0008). Mode + category selection
@@ -145,10 +145,12 @@ export function VisibilityCard({
 
   async function saveHidden(next: Set<string>) {
     const prev = hidden;
+    const hide = next.size > prev.size;
+    const productId = [...(hide ? next : prev)].find((id) => !(hide ? prev : next).has(id))!;
     setHidden(next);
     setBusy(true);
     setError(null);
-    const res = await setHiddenProducts({ customerId, productIds: [...next] });
+    const res = await setProductHidden({ customerId, productId, hidden: hide });
     setBusy(false);
     if (!res.ok) {
       setHidden(prev); // roll the optimistic update back

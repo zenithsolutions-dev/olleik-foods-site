@@ -91,7 +91,7 @@ export function pickSpecialForLine(args: {
   if (!special || !isLive) return normalUnitPriceCents === null ? { kind: "unavailable" } : { kind: "normal" };
   if (normalUnitPriceCents !== null && normalUnitPriceCents <= special.special_price_cents) return { kind: "normal" };
   const remaining = remainingQty(special);
-  if (qty > remaining) return { kind: "short", remaining, title: special.title };
+  if (qty > remaining) return normalUnitPriceCents === null ? { kind: "short", remaining, title: special.title } : { kind: "normal" };
   return { kind: "special", unitPriceCents: special.special_price_cents, specialId: special.id, title: special.title };
 }
 

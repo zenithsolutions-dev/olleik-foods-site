@@ -1,5 +1,6 @@
 import "server-only";
 import { getAdminClient } from "@/lib/supabase/admin";
+import { fetchAllRows, throwUnlessMissing } from "@/lib/supabase/fetch-all";
 import type { OrderFulfillment, OrderStatus } from "@/lib/portal/portal-data";
 
 // CP-3a admin order reads (service role — costs and profit are expected here,
@@ -35,28 +36,41 @@ const EMPTY_COUNTS: Record<OrderStatus, number> = {
 // CP-5: optional [startISO, endISO) bound on created_at (resolved by
 // lib/dates — end-exclusive next-midnight, so the end day is fully included).
 // Served by orders_created_idx once migration 0012 runs.
+const OPEN: OrderStatus[] = ["new", "confirmed", "prepared"];
+const CLOSED: OrderStatus[] = ["completed", "cancelled"];
+export const CLOSED_SHOWN = 500; // the inbox lists every open order, but only this many finished ones
+
 export async function fetchAdminOrders(range?: {
   startISO?: string | null;
   endISO?: string | null;
+  all?: boolean; // the report prints every order of the period
 }): Promise<AdminOrders> {
   const admin = getAdminClient();
   if (!admin) return { orders: [], countsByStatus: { ...EMPTY_COUNTS }, migrationApplied: true };
 
-  let q = admin
-    .from("orders")
-    .select(
-      "id, customer_id, status, fulfillment, total_cents, created_at, customers(business_name), order_items(product_id)",
-    );
-  if (range?.startISO) q = q.gte("created_at", range.startISO);
-  if (range?.endISO) q = q.lt("created_at", range.endISO);
-  const { data, error } = await q.order("created_at", { ascending: false }).limit(500);
+  const bounded = <Q extends { gte(c: string, v: string): Q; lt(c: string, v: string): Q }>(q: Q): Q => {
+    if (range?.startISO) q = q.gte("created_at", range.startISO);
+    if (range?.endISO) q = q.lt("created_at", range.endISO);
+    return q;
+  };
+  const list = (statuses: OrderStatus[]) =>
+    bounded(
+      admin
+        .from("orders")
+        .select("id, customer_id, status, fulfillment, total_cents, created_at, customers(business_name), order_items(product_id)")
+        .in("status", statuses),
+    )
+      .order("created_at", { ascending: false })
+      .order("id");
+  const [open, closed, ...counts] = await Promise.all([
+    fetchAllRows((from, to) => list(OPEN).range(from, to)),
+    range?.all ? fetchAllRows((from, to) => list(CLOSED).range(from, to)) : list(CLOSED).limit(CLOSED_SHOWN),
+    ...CLOSED.map((s) => bounded(admin.from("orders").select("id", { count: "exact", head: true }).eq("status", s))),
+  ]);
+  const error = open.error ?? closed.error ?? counts.find((c) => c.error)?.error;
   if (error) {
-    if (error.code !== "42P01") console.error("[admin] orders read failed:", error.message);
-    return {
-      orders: [],
-      countsByStatus: { ...EMPTY_COUNTS },
-      migrationApplied: error.code !== "42P01",
-    };
+    throwUnlessMissing(error);
+    return { orders: [], countsByStatus: { ...EMPTY_COUNTS }, migrationApplied: false };
   }
 
   type Row = {
@@ -69,7 +83,8 @@ export async function fetchAdminOrders(range?: {
     customers: { business_name: string } | null;
     order_items: { product_id: string }[] | null;
   };
-  const orders = ((data as unknown as Row[]) ?? []).map((r) => ({
+  const rows = [...(open.data as unknown as Row[]), ...(closed.data as unknown as Row[])].sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+  const orders = rows.map((r) => ({
     id: r.id,
     customerId: r.customer_id,
     customerName: r.customers?.business_name ?? "(removed customer)",
@@ -80,7 +95,8 @@ export async function fetchAdminOrders(range?: {
     createdAt: r.created_at,
   }));
   const countsByStatus = { ...EMPTY_COUNTS };
-  for (const o of orders) countsByStatus[o.status] = (countsByStatus[o.status] ?? 0) + 1;
+  for (const r of open.data as unknown as Row[]) countsByStatus[r.status] += 1;
+  CLOSED.forEach((s, i) => (countsByStatus[s] = counts[i].count ?? 0));
   return { orders, countsByStatus, migrationApplied: true };
 }
 
@@ -158,11 +174,10 @@ export async function fetchAdminOrder(id: string): Promise<AdminOrderDetail | nu
     admin.from("order_item_costs").select("product_id, cost_cents").eq("order_id", id),
   ]);
   if (error || !row) {
-    if (error && error.code !== "42P01")
-      console.error("[admin] order read failed:", error.message);
+    throwUnlessMissing(error);
     return null;
   }
-  if (costErr) console.error("[admin] order costs read failed:", costErr.message);
+  throwUnlessMissing(costErr);
 
   const costs = new Map(
     (((costRows as { product_id: string; cost_cents: number | null }[]) ?? [])).map((r) => [
@@ -222,7 +237,7 @@ export async function fetchAdminOrder(id: string): Promise<AdminOrderDetail | nu
       .in("product_id", lineIds);
     if (invErr) {
       if (invErr.code !== "42P01")
-        console.error("[admin] order stock read failed:", invErr.message);
+        throwUnlessMissing(invErr);
     } else {
       for (const s of (invRows as { product_id: string; stock_qty: number }[]) ?? [])
         stockMap.set(s.product_id, s.stock_qty);

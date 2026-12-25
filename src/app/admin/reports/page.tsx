@@ -6,7 +6,6 @@ import { buildSlowMovers, splitByActivity } from "@/lib/admin/analytics-math";
 import { aggregateDay } from "@/lib/admin/dashboard-math";
 import { getBusinessIdentity } from "@/lib/business";
 import { resolveDateRange, type RangeSearchParams } from "@/lib/dates";
-import { DateRangeFilter } from "@/components/date-range-filter";
 import {
   PRESET_DEFS,
   REPORT_PRESETS,
@@ -69,7 +68,7 @@ export default async function ReportsPage({
       fetchCustomerSales({ startISO: null, endISO: null }),
       fetchAdminProducts(),
       fetchAdminCustomers(),
-      fetchAdminOrders(bounds),
+      fetchAdminOrders({ ...bounds, all: true }),
     ]);
 
   const now = new Date();
@@ -129,14 +128,8 @@ export default async function ReportsPage({
       periodLabel={range.label}
       periodNotice={range.notice}
       analyticsSource={productSales.source}
-      rangeFilter={
-        <DateRangeFilter
-          basePath="/admin/reports"
-          range={range}
-          defaultPreset={preset ? (PRESET_DEFS[preset].range as never) : "this-month"}
-          keepParams={{ preset: sp.preset, sections: sp.sections }}
-        />
-      }
+      range={range}
+      defaultPreset={preset ? (PRESET_DEFS[preset].range as never) : "this-month"}
     />
   );
 }
