@@ -1,5 +1,6 @@
 import { LeadsClient } from "./leads-client";
-import { fetchAdminLeads } from "@/lib/admin/leads-data";
+import { MessagesList } from "./messages-list";
+import { fetchAdminLeads, fetchAdminMessages } from "@/lib/admin/leads-data";
 import { isoInRange, resolveDateRange, type RangeSearchParams } from "@/lib/dates";
 import { DateRangeFilter } from "@/components/date-range-filter";
 
@@ -12,7 +13,7 @@ export default async function LeadsPage({
 }) {
   // CP-5: bound by submission date (default All time).
   const range = resolveDateRange(await searchParams);
-  const { leads, live } = await fetchAdminLeads();
+  const [{ leads, live }, messages] = await Promise.all([fetchAdminLeads(), fetchAdminMessages()]);
   const filtered =
     range.preset === "all" ? leads : leads.filter((l) => isoInRange(l.submittedAt, range));
 
@@ -35,6 +36,7 @@ export default async function LeadsPage({
         </div>
       </header>
       <LeadsClient initialLeads={filtered} live={live} />
+      <MessagesList messages={messages} />
     </div>
   );
 }
