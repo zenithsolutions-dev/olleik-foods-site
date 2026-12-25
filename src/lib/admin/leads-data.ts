@@ -62,6 +62,54 @@ export async function fetchAdminLeads(): Promise<AdminLeads> {
   return { leads, live: true };
 }
 
+// Messages from the /contact and /suppliers forms and the footer's sign-up, newest first. Read-only.
+export type AdminMessage = {
+  id: string;
+  from: string;
+  topic: string;
+  email: string | null;
+  phone: string | null;
+  text: string | null;
+  receivedAt: string;
+};
+
+const MESSAGES_SHOWN = 100;
+
+// null = could not be read, so the page never says "no messages" when it does not know.
+export async function fetchAdminMessages(): Promise<AdminMessage[] | null> {
+  const admin = getAdminClient();
+  if (!admin) return [];
+
+  const newest = (table: string, columns: string) =>
+    admin.from(table).select(columns).order("received_at", { ascending: false }).limit(MESSAGES_SHOWN).overrideTypes<Record<string, string | null>[], { merge: false }>();
+  const [contact, vendor] = await Promise.all([
+    newest("contact_messages", "id, name, email, phone, business, topic, message, received_at"),
+    newest("vendor_submissions", "id, company, contact, email, phone, categories, about, received_at"),
+  ]);
+  const error = contact.error ?? vendor.error;
+  if (error) {
+    console.error("[admin] failed to load messages:", error.message);
+    return null;
+  }
+
+  const line = (...parts: (string | null)[]) => parts.filter(Boolean).join(" · ");
+  const message = (r: Record<string, string | null>, from: string, topic: string, text: string | null): AdminMessage => ({
+    id: r.id!,
+    from,
+    topic,
+    text,
+    email: r.email,
+    phone: r.phone,
+    receivedAt: r.received_at!,
+  });
+  return [
+    ...(contact.data ?? []).map((r) => message(r, line(r.name, r.business), r.topic || "Contact", r.message)),
+    ...(vendor.data ?? []).map((r) => message(r, line(r.company, r.contact), line("Supplier", r.categories), r.about)),
+  ]
+    .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))
+    .slice(0, MESSAGES_SHOWN);
+}
+
 // Approved-but-not-yet-converted leads, with the extra fields needed to prefill
 // a new customer. Used by the lead -> customer conversion screen (Phase E).
 // Kept separate from fetchAdminLeads so the main leads page is unaffected by the

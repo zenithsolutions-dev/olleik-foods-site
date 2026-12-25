@@ -25,7 +25,8 @@ export const DEFAULT_NEXT = "/auth/set-password";
 // turned into an open redirect.
 export function safeNext(raw: string | null): string {
   if (!raw) return DEFAULT_NEXT;
-  if (!raw.startsWith("/") || raw.startsWith("//")) return DEFAULT_NEXT;
+  // A browser reads "/\host" as "//host" and drops tabs and line breaks, so those would leave the site too.
+  if (!raw.startsWith("/") || raw.startsWith("//") || /[\\\x00-\x1f]/.test(raw)) return DEFAULT_NEXT;
   return raw;
 }
 

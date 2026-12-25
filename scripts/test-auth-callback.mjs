@@ -39,6 +39,8 @@ t("access_token without refresh_token is not an implicit session", () => {
 
 t("next is restricted to same-origin paths", () => {
   assert.equal(safeNext("https://evil.test"), "/auth/set-password");
+  // Browsers read these as "//evil.test".
+  for (const p of ["/\\evil.test", "/\t/evil.test", "/\n/evil.test"]) assert.equal(safeNext(p), "/auth/set-password");
   assert.equal(safeNext("//evil.test"), "/auth/set-password");
   assert.equal(safeNext("/portal"), "/portal");
   assert.equal(parseAuthCallback(`${O}/auth/confirm?next=https://evil.test`).next, "/auth/set-password");

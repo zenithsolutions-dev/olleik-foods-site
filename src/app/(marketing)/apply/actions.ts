@@ -1,6 +1,7 @@
 "use server";
 
 import { getAdminClient } from "@/lib/supabase/admin";
+import { formText, isFlooded } from "@/lib/public-form";
 import { duplicateMessageFor } from "@/lib/duplicates/load-accounts";
 
 export type ApplyState = {
@@ -13,14 +14,14 @@ export async function submitApplication(
   formData: FormData,
 ): Promise<ApplyState> {
   const data = {
-    businessName: String(formData.get("businessName") ?? "").trim(),
-    contactName: String(formData.get("contactName") ?? "").trim(),
-    email: String(formData.get("email") ?? "").trim(),
-    phone: String(formData.get("phone") ?? "").trim(),
-    address: String(formData.get("address") ?? "").trim(),
-    businessType: String(formData.get("businessType") ?? "").trim(),
-    monthlyVolume: String(formData.get("monthlyVolume") ?? "").trim(),
-    notes: String(formData.get("notes") ?? "").trim(),
+    businessName: formText(formData, "businessName"),
+    contactName: formText(formData, "contactName"),
+    email: formText(formData, "email"),
+    phone: formText(formData, "phone"),
+    address: formText(formData, "address"),
+    businessType: formText(formData, "businessType"),
+    monthlyVolume: formText(formData, "monthlyVolume"),
+    notes: formText(formData, "notes", 5000),
   };
 
   if (!data.businessName || !data.contactName || !data.email || !data.phone) {
@@ -36,6 +37,9 @@ export async function submitApplication(
 
   const admin = getAdminClient();
   if (admin) {
+    if (await isFlooded(admin, "leads", "submitted_at")) {
+      return { status: "error", message: "We are receiving a lot of applications right now. Please try again in an hour, or call us." };
+    }
     // Block a second application or account for the same email, phone or
     // business name. Checked against customers and open applications.
     const duplicate = await duplicateMessageFor(

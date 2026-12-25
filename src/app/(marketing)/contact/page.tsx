@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { getAdminClient } from "@/lib/supabase/admin";
+import { formText, isFlooded } from "@/lib/public-form";
 
 export const metadata: Metadata = {
   title: "Contact | Olleik Foods — Ottawa Wholesale Food Supply",
@@ -14,16 +15,17 @@ export const metadata: Metadata = {
 async function submitContact(formData: FormData) {
   "use server";
   const payload = {
-    name: String(formData.get("name") ?? "").trim(),
-    email: String(formData.get("email") ?? "").trim(),
-    phone: String(formData.get("phone") ?? "").trim(),
-    business: String(formData.get("business") ?? "").trim(),
-    topic: String(formData.get("topic") ?? "").trim(),
-    message: String(formData.get("message") ?? "").trim(),
+    name: formText(formData, "name"),
+    email: formText(formData, "email"),
+    phone: formText(formData, "phone"),
+    business: formText(formData, "business"),
+    topic: formText(formData, "topic"),
+    message: formText(formData, "message", 5000),
   };
 
   const admin = getAdminClient();
   if (admin) {
+    if (await isFlooded(admin, "contact_messages", "received_at")) redirect("/contact?error=1");
     const { error } = await admin.from("contact_messages").insert(payload);
     if (error) {
       // Surface a real failure instead of a false success (see /apply).
@@ -143,6 +145,7 @@ export default async function ContactPage({
                   </span>
                   <textarea
                     name="message"
+                    maxLength={5000}
                     rows={5}
                     required
                     placeholder="How can we help?"
@@ -247,6 +250,7 @@ function Field({
       <input
         type={type}
         name={name}
+        maxLength={200}
         required={required}
         className="mt-2 w-full rounded-xl border border-[var(--border-strong)] bg-white px-4 py-3 text-sm text-foreground placeholder-muted-soft focus:border-accent focus:outline-none"
       />
