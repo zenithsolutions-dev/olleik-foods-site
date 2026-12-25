@@ -138,7 +138,8 @@ tbody tr:hover { background-color: var(--brand-mist); }
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
 }
-.screen-in { animation: screenIn 320ms var(--ease-out) both; }
+/* `backwards`, not `both`: a kept end state would make every fixed dialog inside <main> scroll with the page. */
+.screen-in { animation: screenIn 320ms var(--ease-out) backwards; }
 
 /* Public-site sections ease in as they scroll into view. Content is fully
    visible by default; browsers without scroll timelines just show it. */

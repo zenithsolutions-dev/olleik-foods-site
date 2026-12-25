@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/admin/require-admin";
 import { fetchAdminProducts } from "@/lib/admin/products-data";
 import { fetchProductInventory } from "@/lib/admin/inventory-data";
 import { getBusinessIdentity } from "@/lib/business";
@@ -12,6 +13,7 @@ export const dynamic = "force-dynamic";
 // "Unavailable". As-of-now document, timestamped (approved D-C6).
 
 export default async function OutOfStockStatementPage() {
+  await requireAdmin();
   const [{ products }, inventory] = await Promise.all([
     fetchAdminProducts(),
     fetchProductInventory(),

@@ -43,17 +43,17 @@ export default function ApplyForm() {
   return (
     <form action={action} className="space-y-5">
       <div className="grid gap-5 md:grid-cols-2">
-        <Field label="Business name" name="businessName" required />
-        <Field label="Contact name" name="contactName" required />
-        <Field label="Email" name="email" type="email" required />
-        <Field label="Phone" name="phone" type="tel" required />
+        <Field label="Business name" name="businessName" value={state.values?.businessName} required />
+        <Field label="Contact name" name="contactName" value={state.values?.contactName} required />
+        <Field label="Email" name="email" value={state.values?.email} type="email" required />
+        <Field label="Phone" name="phone" value={state.values?.phone} type="tel" required />
       </div>
 
-      <Field label="Business address" name="address" />
+      <Field label="Business address" name="address" value={state.values?.address} />
 
       <div className="grid gap-5 md:grid-cols-2">
-        <Select label="Business type" name="businessType" options={businessTypes} />
-        <Select label="Estimated monthly purchase volume" name="monthlyVolume" options={volumes} />
+        <Select label="Business type" name="businessType" value={state.values?.businessType} options={businessTypes} />
+        <Select label="Estimated monthly purchase volume" name="monthlyVolume" value={state.values?.monthlyVolume} options={volumes} />
       </div>
 
       <div>
@@ -64,6 +64,7 @@ export default function ApplyForm() {
           id="notes"
           name="notes"
           maxLength={5000}
+          defaultValue={state.values?.notes}
           rows={4}
           className="mt-1.5 block w-full rounded-lg border border-[var(--border)] bg-white px-3 py-2.5 text-sm shadow-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
           placeholder="Hours, delivery windows, products you need, dietary requirements..."
@@ -97,7 +98,9 @@ function Field({
   name,
   type = "text",
   required = false,
+  value,
 }: {
+  value?: string;
   label: string;
   name: string;
   type?: string;
@@ -114,6 +117,7 @@ function Field({
         type={type}
         maxLength={200}
         required={required}
+        defaultValue={value}
         className="mt-1.5 block w-full rounded-lg border border-[var(--border)] bg-white px-3 py-2.5 text-sm shadow-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
       />
     </div>
@@ -124,7 +128,9 @@ function Select({
   label,
   name,
   options,
+  value,
 }: {
+  value?: string;
   label: string;
   name: string;
   options: string[];
@@ -137,7 +143,8 @@ function Select({
       <select
         id={name}
         name={name}
-        defaultValue=""
+        key={value} // React resets a <select> to the option it was first drawn with
+        defaultValue={value ?? ""}
         className="mt-1.5 block w-full rounded-lg border border-[var(--border)] bg-white px-3 py-2.5 text-sm shadow-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
       >
         <option value="" disabled>

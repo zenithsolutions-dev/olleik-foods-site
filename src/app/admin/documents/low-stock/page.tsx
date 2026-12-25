@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/admin/require-admin";
 import { fetchLowStock } from "@/lib/admin/inventory-data";
 import { getBusinessIdentity } from "@/lib/business";
 import { buildLowStockStatementModel } from "@/lib/documents/statement-models";
@@ -11,6 +12,7 @@ export const dynamic = "force-dynamic";
 // An "as of now" document: timestamped, no date filter (approved D-C6).
 
 export default async function LowStockStatementPage() {
+  await requireAdmin();
   const { items } = await fetchLowStock();
   const model = buildLowStockStatementModel(items, new Date());
   return (

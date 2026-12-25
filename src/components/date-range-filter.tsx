@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRef, useState } from "react";
 import { PRESET_LABELS, RANGE_PRESETS, type RangePreset, type ResolvedRange } from "@/lib/dates";
 
@@ -109,9 +108,10 @@ export function DateRangeFilter({
           Showing: {range.label}
         </span>
         {range.preset !== defaultPreset && (
-          <Link href={clearHref} className="text-xs font-medium text-brand hover:text-accent">
+          // A plain link, like the form itself: a soft one would leave the list box on the old period.
+          <a href={clearHref} className="text-xs font-medium text-brand hover:text-accent">
             Clear range
-          </Link>
+          </a>
         )}
       </form>
       {range.notice && (

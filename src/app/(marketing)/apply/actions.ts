@@ -7,6 +7,7 @@ import { duplicateMessageFor } from "@/lib/duplicates/load-accounts";
 export type ApplyState = {
   status: "idle" | "ok" | "error";
   message: string;
+  values?: Record<string, string>; // after a refusal: what was typed (React empties a form after its action)
 };
 
 export async function submitApplication(
@@ -28,11 +29,12 @@ export async function submitApplication(
     return {
       status: "error",
       message: "Please fill in business name, contact name, email, and phone.",
+      values: data,
     };
   }
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) {
-    return { status: "error", message: "Please enter a valid email address." };
+    return { status: "error", message: "Please enter a valid email address.", values: data };
   }
 
   const admin = getAdminClient();
@@ -47,7 +49,7 @@ export async function submitApplication(
       { email: data.email, phone: data.phone, businessName: data.businessName },
       { includeOpenLeads: true },
     );
-    if (duplicate) return { status: "error", message: duplicate };
+    if (duplicate) return { status: "error", message: duplicate, values: data };
 
     const { error } = await admin.from("leads").insert({
       business_name: data.businessName,
@@ -69,6 +71,7 @@ export async function submitApplication(
         status: "error",
         message:
           "Sorry — we couldn't submit your application just now. Please try again in a moment, or email us and we'll set you up.",
+        values: data,
       };
     }
   } else {

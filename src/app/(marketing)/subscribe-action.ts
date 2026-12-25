@@ -11,5 +11,5 @@ export async function subscribe(formData: FormData) {
   if (!email || !admin || (await isFlooded(admin, "contact_messages", "received_at"))) redirect("/contact?error=1");
   const { error } = await admin.from("contact_messages").insert({ name: email, email, topic: "Newsletter sign-up" });
   if (error) console.error("[newsletter] supabase insert failed:", error.message);
-  redirect(error ? "/contact?error=1" : "/contact?sent=1");
+  redirect(error ? "/contact?error=1" : "/contact?sent=news");
 }
