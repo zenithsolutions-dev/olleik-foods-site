@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/admin/require-admin";
 import { fetchAdminOrders } from "@/lib/admin/orders-data";
 import { resolveDateRange, type RangeSearchParams } from "@/lib/dates";
 import { DateRangeFilter } from "@/components/date-range-filter";
@@ -15,6 +16,7 @@ export default async function AdminOrdersPage({
 }: {
   searchParams: Promise<RangeSearchParams>;
 }) {
+  await requireAdmin();
   const range = resolveDateRange(await searchParams);
   const { orders, countsByStatus, migrationApplied } = await fetchAdminOrders({
     startISO: range.startUTC?.toISOString() ?? null,

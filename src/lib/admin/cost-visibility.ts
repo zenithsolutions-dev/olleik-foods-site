@@ -20,8 +20,8 @@ export function orderWithoutCosts<
   };
 }
 
-export function salesWithoutCosts<T extends { costCents: number | null; costedLines: number }>(rows: T[]): T[] {
-  return rows.map((row) => ({ ...row, costCents: null, costedLines: 0 }));
+export function salesWithoutCosts<T extends { costCents: number | null; costedRevenueCents: number | null; costedLines: number }>(rows: T[]): T[] {
+  return rows.map((row) => ({ ...row, costCents: null, costedRevenueCents: null, costedLines: 0 }));
 }
 
 export function statsWithoutProfit<

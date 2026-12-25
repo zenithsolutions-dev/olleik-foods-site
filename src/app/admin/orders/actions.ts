@@ -184,23 +184,23 @@ async function assignWithWaterfall(customerId: string, productIds: string[]): Pr
   if (!admin) return 0;
   const [
     { data: prodRows, error: prodErr },
-    { data: catRows },
-    { data: costRows },
-    { rules },
-    { data: existingRows },
+    { data: catRows, error: catErr },
+    { data: costRows, error: costErr },
+    rulesRead,
+    { data: existingRows, error: exErr },
   ] = await Promise.all([
     admin.from("products").select("id, list_price_cents, category_id").in("id", productIds),
     admin.from("categories").select("id, parent_id"),
     admin.from("product_costs").select("product_id, cost_cents").in("product_id", productIds),
-    fetchPricingRules(),
+    fetchPricingRules().catch(() => null),
     admin
       .from("customer_products")
       .select("product_id")
       .eq("customer_id", customerId)
       .in("product_id", productIds),
   ]);
-  if (prodErr) {
-    console.error("[admin] confirm-assign read failed:", prodErr.message);
+  if (prodErr || catErr || costErr || exErr || !rulesRead) {
+    console.error("[admin] confirm-assign read failed:", (prodErr ?? catErr ?? costErr ?? exErr)?.message ?? "rules");
     return 0;
   }
   const parentOf = new Map(
@@ -218,7 +218,7 @@ async function assignWithWaterfall(customerId: string, productIds: string[]): Pr
   const existing = new Set(
     (((existingRows as { product_id: string }[]) ?? [])).map((r) => r.product_id),
   );
-  const idx = indexRules(rules);
+  const idx = indexRules(rulesRead.rules);
   const nowIso = new Date().toISOString();
 
   const rows: { customer_id: string; product_id: string; price_cents: number | null }[] = [];

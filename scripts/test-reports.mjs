@@ -68,7 +68,7 @@ const INPUTS = {
     { status: "cancelled", fulfillment: "delivery", totalCents: 900 },
   ]),
   productSales: [
-    { productId: "p1", name: "Feta", sku: "F-1", units: 5, revenueCents: 5000, costCents: 3000, costedLines: 1, totalLines: 2 },
+    { productId: "p1", name: "Feta", sku: "F-1", units: 5, revenueCents: 5000, costCents: 3000, costedRevenueCents: 4000, costedLines: 1, totalLines: 2 },
   ],
   slowMovers: [
     { productId: "p2", name: "Dead", sku: "D-1", units: 0, revenueCents: 0, ageDays: 100, newInPeriod: false },
@@ -234,7 +234,7 @@ try {
         { status: "cancelled", fulfillment: "pickup", totalCents: 9000 },
       ]),
       productSales: [
-        { productId: prod, name: `ZZREP ${rnd}`, sku: `ZZREP-${rnd}`, units, revenueCents: revenue, costCents: cost, costedLines: 2, totalLines: 2 },
+        { productId: prod, name: `ZZREP ${rnd}`, sku: `ZZREP-${rnd}`, units, revenueCents: revenue, costCents: cost, costedRevenueCents: revenue, costedLines: 2, totalLines: 2 },
       ],
     },
     business: BUSINESS,

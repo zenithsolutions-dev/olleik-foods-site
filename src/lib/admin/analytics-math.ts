@@ -19,6 +19,7 @@ export type ProductSales = {
   revenueCents: number;
   // null when NO line for this product carries a cost snapshot.
   costCents: number | null;
+  costedRevenueCents: number | null; // revenue of the costed lines alone; null = unknown (before migration 0022)
   costedLines: number;
   totalLines: number;
 };
@@ -33,7 +34,7 @@ export type ProductSortKey = "units" | "revenue" | "profit";
 export function rankProducts(rows: ProductSales[], sort: ProductSortKey): ProductRankRow[] {
   const enriched: ProductRankRow[] = rows.map((r) => ({
     ...r,
-    profitCents: r.costCents == null ? null : r.revenueCents - r.costCents,
+    profitCents: r.costCents == null || r.costedRevenueCents == null ? null : r.costedRevenueCents - r.costCents,
     profitIncomplete: r.costedLines < r.totalLines,
   }));
   const key = (r: ProductRankRow): number => {

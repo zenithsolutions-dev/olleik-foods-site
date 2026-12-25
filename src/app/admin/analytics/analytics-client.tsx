@@ -216,8 +216,8 @@ export function AnalyticsClient({
       >
         {showCosts && anyProfitIncomplete && (
           <p className="border-b border-[var(--border)] bg-amber-50 px-5 py-2 text-xs font-medium text-amber-800">
-            Some lines have no recorded purchase cost — the Profit column covers costed lines only
-            and understates true profit. Treat it as partial, not as ranking truth.
+            Some lines have no recorded purchase cost — the Profit column covers costed lines only.
+            Treat it as partial, not as ranking truth.
           </p>
         )}
         {rankedProducts.length === 0 ? (

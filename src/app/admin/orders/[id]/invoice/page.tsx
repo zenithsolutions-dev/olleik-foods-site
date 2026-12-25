@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/admin/require-admin";
 import Link from "next/link";
 import { fetchAdminOrder } from "@/lib/admin/orders-data";
 import { getBusinessIdentity } from "@/lib/business";
@@ -17,6 +18,7 @@ export default async function AdminInvoicePage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  await requireAdmin();
   const { id } = await params;
   const order = await fetchAdminOrder(id);
   if (!order) {

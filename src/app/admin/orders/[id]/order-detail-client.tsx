@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Check, PackageCheck, Truck, X } from "lucide-react";
 import { formatMoney } from "@/lib/admin/store";
+import { BUSINESS_TIME_ZONE } from "@/lib/dates";
 import { useRefreshLockWhile } from "@/lib/poll/use-live-refresh";
 import type { AdminOrderDetail } from "@/lib/admin/orders-data";
 import {
@@ -132,6 +133,7 @@ export function OrderDetailClient({
               day: "numeric",
               hour: "numeric",
               minute: "2-digit",
+              timeZone: BUSINESS_TIME_ZONE,
             })}{" "}
             · {order.fulfillment} · terms: {order.paymentTerms}
           </p>
@@ -319,7 +321,7 @@ export function OrderDetailClient({
           <p className="mt-2 text-sm text-muted">Customer record unavailable.</p>
         )}
         {order.notes && (
-          <p className="mt-3 rounded-xl bg-brand-mist/40 p-3 text-sm italic text-brand-deep">
+          <p className="mt-3 rounded-xl bg-brand-mist/40 p-3 text-sm italic text-brand-deep [overflow-wrap:anywhere]">
             “{order.notes}”
           </p>
         )}

@@ -16,7 +16,8 @@ import {
 } from "@/lib/documents/report-model";
 import { ReportDocument } from "@/components/documents/report-document";
 import type { AnalyticsSource } from "@/lib/admin/analytics-data";
-import type { ReactNode } from "react";
+import { DateRangeFilter } from "@/components/date-range-filter";
+import type { RangePreset, ResolvedRange } from "@/lib/dates";
 
 // CP-8c report builder UI: tick sections on the left, watch the LIVE preview
 // on the right, print via the CP-6 layer. Ticks sync into the URL
@@ -33,7 +34,8 @@ export function ReportsClient({
   periodLabel,
   periodNotice,
   analyticsSource,
-  rangeFilter,
+  range,
+  defaultPreset,
   showCosts,
 }: {
   showCosts: boolean; // false for non-owner admins: no profit section
@@ -44,7 +46,8 @@ export function ReportsClient({
   periodLabel: string;
   periodNotice: string | null;
   analyticsSource: AnalyticsSource;
-  rangeFilter: ReactNode;
+  range: ResolvedRange;
+  defaultPreset: RangePreset;
 }) {
   const [ticked, setTicked] = useState<Set<ReportSectionKey>>(new Set(initialTicked));
 
@@ -103,7 +106,8 @@ export function ReportsClient({
             <h2 className="text-xs font-bold uppercase tracking-wider text-muted">Presets</h2>
             <div className="mt-2 flex flex-wrap gap-2">
               {REPORT_PRESETS.map((p) => (
-                <Link
+                // A full load on purpose: the ticks and the period control are state of this page.
+                <a
                   key={p}
                   href={presetHref(p)}
                   className={`rounded-full px-3.5 py-1.5 text-xs font-medium ${
@@ -113,7 +117,7 @@ export function ReportsClient({
                   }`}
                 >
                   {PRESET_DEFS[p].label}
-                </Link>
+                </a>
               ))}
             </div>
             <p className="mt-2 text-[11px] text-muted">
@@ -128,7 +132,14 @@ export function ReportsClient({
 
           <section className="rounded-2xl border border-[var(--border)] bg-surface p-4">
             <h2 className="text-xs font-bold uppercase tracking-wider text-muted">Period</h2>
-            <div className="mt-2">{rangeFilter}</div>
+            <div className="mt-2">
+              <DateRangeFilter
+                basePath="/admin/reports"
+                range={range}
+                defaultPreset={defaultPreset}
+                keepParams={{ preset: activePreset ?? undefined, sections: [...ticked].join(",") }}
+              />
+            </div>
           </section>
 
           <section className="rounded-2xl border border-[var(--border)] bg-surface p-4">
