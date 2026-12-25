@@ -1,10 +1,11 @@
 "use server";
 
 import { getAdminClient } from "@/lib/supabase/admin";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { requireAdmin } from "@/lib/admin/require-admin";
 import { guardAction } from "@/lib/admin/action-guard";
 import { fetchProductCounts } from "@/lib/admin/products-data";
-import { zonedDayStartUTC } from "@/lib/dates";
+import { businessDay, zonedDayStartUTC } from "@/lib/dates";
 
 // CP-3d admin change-signature polls (approved spec). These return a few
 // bytes, never page data: the client compares signatures and triggers ONE
@@ -69,12 +70,12 @@ export async function pollAdminDashboardSignature(): Promise<DashboardSignatureR
     // and the no-cost product count. Still a few bytes on the wire:
     // everything is hashed server-side.
     const todayStart = zonedDayStartUTC(new Date()).toISOString();
-    const soonCutoff = new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString();
-    const nowIso = new Date().toISOString();
+    const soonCutoff = businessDay(new Date(Date.now() + 72 * 60 * 60 * 1000));
+    const firstDay = businessDay(new Date());
     const [ordersRes, invRes, leadsRes, todayRes, offersRes, productCounts] =
       await Promise.all([
         admin.from("orders").select("id", { count: "exact", head: true }).eq("status", "new"),
-        admin.from("product_inventory").select("product_id, stock_qty, low_stock_threshold"),
+        fetchAllRows((from, to) => admin.from("product_inventory").select("product_id, stock_qty, low_stock_threshold").order("product_id").range(from, to)),
         admin.from("leads").select("id", { count: "exact", head: true }).eq("status", "new"),
         admin
           .from("orders")
@@ -84,7 +85,7 @@ export async function pollAdminDashboardSignature(): Promise<DashboardSignatureR
           .from("customer_offers")
           .select("id")
           .eq("is_active", true)
-          .gt("ends_at", nowIso)
+          .gte("ends_at", firstDay)
           .lte("ends_at", soonCutoff),
         fetchProductCounts(),
       ]);

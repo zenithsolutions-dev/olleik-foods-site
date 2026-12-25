@@ -1,6 +1,6 @@
 import "server-only";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { fetchAllRows } from "@/lib/supabase/fetch-all";
+import { fetchAllRows, throwUnlessMissing } from "@/lib/supabase/fetch-all";
 
 // CP-3b admin inventory reads (service role — product_inventory is deny-all to
 // every customer session; stock quantities exist ONLY on admin screens).
@@ -31,9 +31,8 @@ export async function fetchProductInventory(): Promise<AdminInventory> {
       .range(from, to),
   );
   if (error) {
-    if (error.code !== "42P01")
-      console.error("[admin] inventory read failed:", error.message);
-    return { stock: {}, migrationApplied: error.code !== "42P01" };
+    throwUnlessMissing(error);
+    return { stock: {}, migrationApplied: false };
   }
 
   const stock: Record<string, ProductStock> = {};
@@ -73,9 +72,8 @@ export async function fetchLowStock(): Promise<{
       .range(from, to),
   );
   if (error) {
-    if (error.code !== "42P01")
-      console.error("[admin] low-stock read failed:", error.message);
-    return { items: [], migrationApplied: error.code !== "42P01" };
+    throwUnlessMissing(error);
+    return { items: [], migrationApplied: false };
   }
 
   type Row = {

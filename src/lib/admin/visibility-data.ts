@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { fetchAllRows } from "@/lib/supabase/fetch-all";
+import { fetchAllRows, throwUnlessMissing } from "@/lib/supabase/fetch-all";
 import type { VisibilityMode } from "./types";
 
 // CP-2 admin reads: a customer's visibility configuration plus the visible-
@@ -44,7 +44,7 @@ export async function fetchCustomerVisibility(
     // 42703 = column missing -> 0008 not applied yet. Anything else is logged
     // and degrades to the safe default rather than breaking the page.
     if (error.code !== "42703") {
-      console.error("[admin] visibility read failed:", error.message);
+      throwUnlessMissing(error);
     }
     return DEFAULT_VISIBILITY;
   }
@@ -67,8 +67,8 @@ export async function fetchCustomerVisibility(
     ]);
   // 42P01 = table missing (column exists but tables don't — a partial 0008).
   // Surface loudly in logs; treat config as empty so the page still renders.
-  if (catErr) console.error("[admin] visible-categories read failed:", catErr.message);
-  if (hidErr) console.error("[admin] hidden-products read failed:", hidErr.message);
+  throwUnlessMissing(catErr);
+  throwUnlessMissing(hidErr);
 
   const categoryIds = ((catRows as { category_id: string }[]) ?? []).map(
     (r) => r.category_id,
@@ -93,7 +93,7 @@ export async function computeVisibleCount(
   customerId: string,
   cfg: { mode: VisibilityMode; categoryIds: string[]; hiddenProductIds: string[] },
 ): Promise<number> {
-  const [{ data: prodRows, error: pErr }, { data: cpRows }, { data: allCats }] =
+  const [{ data: prodRows, error: pErr }, { data: cpRows, error: cpErr }, { data: allCats, error: catsErr }] =
     await Promise.all([
       fetchAllRows((from, to) =>
         admin.from("products").select("id, category_id").eq("is_active", true).order("id").range(from, to),
@@ -108,8 +108,9 @@ export async function computeVisibleCount(
       ),
       admin.from("categories").select("id, parent_id"),
     ]);
+  throwUnlessMissing(cpErr ?? catsErr);
   if (pErr) {
-    console.error("[admin] visible-count products read failed:", pErr.message);
+    throwUnlessMissing(pErr);
     return 0;
   }
 

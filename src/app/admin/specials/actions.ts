@@ -63,13 +63,20 @@ export async function saveSpecial(_prev: SpecialFormState, formData: FormData): 
   const admin = getAdminClient();
   if (!admin) return { ok: false, message: "Demo mode: no database is connected, nothing was saved.", values };
 
-  const row = { ...parsed.row, updated_at: new Date().toISOString() };
+  let row: Partial<typeof parsed.row> & { updated_at: string } = { ...parsed.row, updated_at: new Date().toISOString() };
   if (values.id) {
+    // Only what changed since the form was opened: the page can be older than a colleague's change.
+    const opened = JSON.parse(text("opened") || "{}") as Partial<SpecialFormValues>;
+    const before = parseSpecialForm(
+      { ...opened, is_published: opened.is_published ? "on" : undefined, show_price_to_guests: opened.show_price_to_guests ? "on" : undefined },
+      BUSINESS_TIME_ZONE,
+    ).row as Record<string, unknown> | undefined;
+    if (before) row = { ...Object.fromEntries(Object.entries(parsed.row).filter(([k, v]) => v !== before[k])), updated_at: row.updated_at };
     // Once units are sold, the orders that took them are for THIS product: changing it would leave the
     // count and the orders describing different things.
     const { data: current } = await admin.from("specials").select("product_id, quantity_sold").eq("id", values.id).maybeSingle();
     if (!current) return { ok: false, message: "This special no longer exists.", values };
-    if (current.quantity_sold > 0 && current.product_id !== row.product_id) {
+    if (current.quantity_sold > 0 && row.product_id && current.product_id !== row.product_id) {
       return { ok: false, message: "Units of this special are already ordered, so its product cannot be changed. Create a new special instead.", values };
     }
   }

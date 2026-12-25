@@ -127,7 +127,7 @@ export function CategoriesClient({
 
       <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
         {/* List */}
-        <div className="rounded-2xl border border-[var(--border)] bg-surface overflow-hidden">
+        <div className="rounded-2xl border border-[var(--border)] bg-surface overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-[var(--border)] bg-brand-mist/40 text-left text-[11px] font-semibold uppercase tracking-wider text-muted">

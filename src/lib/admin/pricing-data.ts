@@ -1,6 +1,6 @@
 import "server-only";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { fetchAllRows } from "@/lib/supabase/fetch-all";
+import { fetchAllRows, throwUnlessMissing } from "@/lib/supabase/fetch-all";
 import type { PriceSource, PricingRule, PricingRuleScope } from "./types";
 
 // ADMIN-ONLY reads of the deny-all pricing tables (product_costs,
@@ -20,7 +20,7 @@ export async function fetchProductCosts(): Promise<{ costs: CostsMap; live: bool
     admin.from("product_costs").select("product_id, cost_cents").order("product_id").range(from, to),
   );
   if (error) {
-    console.error("[admin] failed to load product costs (run migration 0006?):", error.message);
+    throwUnlessMissing(error);
     return { costs: {}, live: true };
   }
   const costs: CostsMap = {};
@@ -73,7 +73,7 @@ export async function fetchPricingRules(): Promise<{ rules: PricingRule[]; live:
       .range(from, to),
   );
   if (error) {
-    console.error("[admin] failed to load pricing rules (run migration 0007?):", error.message);
+    throwUnlessMissing(error); // no rules means list prices: never price on a read that failed
     return { rules: [], live: true };
   }
   return { rules: (data ?? []).map(toRule), live: true };
@@ -104,7 +104,7 @@ export async function fetchPricingMeta(
       .range(from, to),
   );
   if (error) {
-    console.error("[admin] failed to load pricing meta (run migration 0007?):", error.message);
+    throwUnlessMissing(error);
     return {};
   }
   const map: Record<string, PricingMeta> = {};

@@ -1,10 +1,12 @@
 import "server-only";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { fetchAllRows, throwUnlessMissing } from "@/lib/supabase/fetch-all";
 import type { OfferDiscountKind, ProductUnit } from "@/lib/admin/types";
 import {
   effectivePriceCents,
   applyOffersToPrice,
   offerAppliesToProduct,
+  offerIsActiveNow,
 } from "@/lib/pricing";
 // CP-7: the SHARED statement cap and the cost-free statement input shape —
 // the customer's own statement is built from the exact model the admin prints.
@@ -101,16 +103,16 @@ export async function fetchMyVisibleProductCount(): Promise<number> {
     .select("id", { count: "exact", head: true })
     .eq("is_active", true);
   if (error) {
-    console.error("[portal] visible-count read failed:", error.message);
+    throwUnlessMissing(error);
     return 0;
   }
   return count ?? 0;
 }
 
-// PostgREST .or() treats , ( ) as syntax; % is the ilike wildcard. Strip them
-// so a search term can never break out of the name/sku ilike pair.
+// PostgREST .or() treats , ( ) as syntax; % is the ilike wildcard. "_" matches any one character, so a name with a
+// comma is still found and a search term can never break out of the name/sku ilike pair.
 function sanitizeSearch(term: string): string {
-  return term.replace(/[,()%\\]/g, " ").trim();
+  return term.trim().replace(/[,()%\\]/g, "_");
 }
 
 export async function fetchMyCatalogPage(opts: {
@@ -144,7 +146,7 @@ export async function fetchMyCatalogPage(opts: {
   let from = (requested - 1) * PORTAL_PAGE_SIZE;
   const [
     first,
-    { data: cats },
+    { data: cats, error: catsErr },
     { data: offerRows, error: offerErr },
   ] = await Promise.all([
     buildQuery(from, from + PORTAL_PAGE_SIZE - 1),
@@ -158,8 +160,9 @@ export async function fetchMyCatalogPage(opts: {
       .select("title, product_id, discount_kind, discount_value, starts_at, ends_at, is_active")
       .eq("is_active", true),
   ]);
+  throwUnlessMissing(catsErr);
   if (first.error) {
-    console.error("[portal] catalog read failed:", first.error.message);
+    throwUnlessMissing(first.error);
     return { items: [], total: 0, page: 1, pageCount: 1, categoryOptions: [] };
   }
   let rows = first.data;
@@ -170,11 +173,12 @@ export async function fetchMyCatalogPage(opts: {
     page = pageCount;
     from = (page - 1) * PORTAL_PAGE_SIZE;
     const retry = await buildQuery(from, from + PORTAL_PAGE_SIZE - 1);
+    throwUnlessMissing(retry.error);
     rows = retry.data ?? [];
   }
 
   // Offers are non-fatal: if the read fails, prices simply fall back to effective.
-  if (offerErr) console.error("[portal] offers read failed:", offerErr.message);
+  throwUnlessMissing(offerErr);
 
   // CP-3b availability — a SEPARATE query so the main select never references
   // a column that may not exist yet (pre-0010 the 42703 here just means
@@ -189,11 +193,11 @@ export async function fetchMyCatalogPage(opts: {
         supabase.from("products").select("id, is_available").in("id", pageIds),
         supabase.from("customer_products").select("product_id, price_cents").in("product_id", pageIds),
       ]);
-      if (cpErr) console.error("[portal] assignments read failed:", cpErr.message);
+      throwUnlessMissing(cpErr); // without it the page would show list prices
       cpRows = cpData ?? [];
       if (availErr) {
         if (availErr.code !== "42703")
-          console.error("[portal] availability read failed:", availErr.message);
+          throwUnlessMissing(availErr);
       } else {
         for (const r of (availRows as { id: string; is_available: boolean }[]) ?? [])
           if (!r.is_available) unavailable.add(r.id);
@@ -314,15 +318,16 @@ export async function fetchMyOrders(range?: {
   endISO?: string | null;
 }): Promise<PortalOrderSummary[]> {
   const supabase = await createSupabaseServerClient();
-  let q = supabase
-    .from("orders")
-    .select("id, status, fulfillment, total_cents, created_at, order_items(product_id)");
-  if (range?.startISO) q = q.gte("created_at", range.startISO);
-  if (range?.endISO) q = q.lt("created_at", range.endISO);
-  const { data, error } = await q.order("created_at", { ascending: false }).limit(100);
+  const { data, error } = await fetchAllRows((from, to) => {
+    let q = supabase
+      .from("orders")
+      .select("id, status, fulfillment, total_cents, created_at, order_items(product_id)");
+    if (range?.startISO) q = q.gte("created_at", range.startISO);
+    if (range?.endISO) q = q.lt("created_at", range.endISO);
+    return q.order("created_at", { ascending: false }).order("id").range(from, to);
+  });
   if (error) {
-    // 42P01 before migration 0009 — orders simply aren't enabled yet.
-    if (error.code !== "42P01") console.error("[portal] orders read failed:", error.message);
+    throwUnlessMissing(error); // missing before migration 0009 — orders simply aren't enabled yet
     return [];
   }
   type Row = {
@@ -353,8 +358,7 @@ export async function fetchMyOrder(id: string): Promise<PortalOrderDetail | null
     .eq("id", id)
     .maybeSingle();
   if (error || !data) {
-    if (error && error.code !== "42P01")
-      console.error("[portal] order read failed:", error.message);
+    throwUnlessMissing(error);
     return null;
   }
   type ItemRow = {
@@ -431,7 +435,7 @@ export async function fetchMyStatement(range?: {
     .order("created_at", { ascending: false })
     .limit(MAX_STATEMENT_ORDERS + 1);
   if (error) {
-    if (error.code !== "42P01") console.error("[portal] statement read failed:", error.message);
+    throwUnlessMissing(error);
     return { orders: [], truncated: false };
   }
   type ItemRow = {
@@ -504,11 +508,15 @@ export async function fetchMyOffers(): Promise<PortalOffer[]> {
     .order("created_at", { ascending: false });
 
   if (error) {
-    console.error("[portal] offers read failed:", error.message);
+    throwUnlessMissing(error);
     return [];
   }
 
-  return ((data as unknown as OfferRow[]) ?? []).map((o) => ({
+  const now = new Date();
+  const live = ((data as unknown as OfferRow[]) ?? []).filter((o) =>
+    offerIsActiveNow({ isActive: true, startsAt: o.starts_at, endsAt: o.ends_at }, now),
+  );
+  return live.map((o) => ({
     id: o.id,
     title: o.title,
     description: o.description,

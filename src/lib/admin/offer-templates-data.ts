@@ -1,4 +1,5 @@
 import "server-only";
+import { throwUnlessMissing } from "@/lib/supabase/fetch-all";
 import { getAdminClient } from "@/lib/supabase/admin";
 import type { OfferDiscountKind, OfferTemplate } from "./types";
 
@@ -50,7 +51,7 @@ export async function fetchAdminOfferTemplates(): Promise<AdminOfferTemplates> {
     .order("name", { ascending: true });
 
   if (error) {
-    console.error("[admin] failed to load offer templates (run migration 0005?):", error.message);
+    throwUnlessMissing(error);
     return { templates: [], live: true };
   }
   return { templates: (data as TemplateRow[]).map(toTemplate), live: true };

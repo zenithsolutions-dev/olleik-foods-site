@@ -6,6 +6,7 @@ import { BUSINESS_TIME_ZONE } from "@/lib/dates";
 import { buildCustomerStatement } from "@/lib/documents/customer-statement-model";
 import { hashToken, linkState } from "@/lib/statement-links";
 import { getAdminClient } from "@/lib/supabase/admin";
+import { throwUnlessMissing } from "@/lib/supabase/fetch-all";
 import { CustomerStatementDocument } from "@/components/documents/customer-statement-document";
 import { PrintButton } from "./print-button";
 
@@ -48,11 +49,12 @@ export default async function StatementLinkPage({ params }: { params: Promise<{ 
   // A token is 43 URL-safe characters; anything else cannot be one, so it is not even looked up.
   if (!admin || !/^[A-Za-z0-9_-]{43}$/.test(token)) return <Unavailable businessName={business.displayName} />;
 
-  const { data: link } = await admin
+  const { data: link, error } = await admin
     .from("statement_links")
     .select("customer_id, range_start, range_end, period_label, expires_at, revoked_at")
     .eq("token_hash", hashToken(token))
     .maybeSingle();
+  throwUnlessMissing(error); // not "no longer works": the link is fine, the read failed
   if (linkState(link as LinkRow | null, new Date()) !== "valid") return <Unavailable businessName={business.displayName} />;
   const row = link as LinkRow;
 

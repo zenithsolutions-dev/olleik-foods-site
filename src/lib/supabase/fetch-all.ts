@@ -37,3 +37,11 @@ export async function fetchOrderRows<T>(
   }
   return { data: rows, error: null };
 }
+
+// A table or column that is not there yet (migration not applied; PostgREST has an older and a newer code) reads
+// as empty, and so does an id cut off in the address (22P02). Every other failure must reach the error page: zeros
+// and empty lists would be taken for real.
+const NOT_THERE = ["42P01", "42703", "PGRST205", "22P02"];
+export function throwUnlessMissing(error: PostgrestError | null | undefined) {
+  if (error && !NOT_THERE.includes(error.code)) throw new Error(error.message);
+}

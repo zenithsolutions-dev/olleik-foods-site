@@ -1,6 +1,6 @@
 import "server-only";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { fetchOrderRows } from "@/lib/supabase/fetch-all";
+import { fetchOrderRows, throwUnlessMissing } from "@/lib/supabase/fetch-all";
 import {
   MAX_STATEMENT_ORDERS,
   type InternalOrderInput,
@@ -74,8 +74,8 @@ async function readStatement(
     .limit(MAX_STATEMENT_ORDERS + 1);
 
   if (error) {
-    if (error.code !== "42P01") console.error("[admin] statement read failed:", error.message);
-    return { orders: [], truncated: false, migrationApplied: error.code !== "42P01" };
+    throwUnlessMissing(error);
+    return { orders: [], truncated: false, migrationApplied: false };
   }
 
   type ItemRow = {
@@ -114,10 +114,7 @@ async function readStatement(
       cost_cents: number | null;
     }>(admin, "order_item_costs", "order_id, product_id, cost_cents", orderIds);
     if (costErr) {
-      // Missing costs degrade to "no cost recorded" — the internal copy warns
-      // prominently rather than printing a confident false profit.
-      if (costErr.code !== "42P01")
-        console.error("[admin] statement costs read failed:", costErr.message);
+      throwUnlessMissing(costErr);
     } else {
       for (const c of costRows ?? [])
         costs.set(costKey(c.order_id, c.product_id), c.cost_cents);

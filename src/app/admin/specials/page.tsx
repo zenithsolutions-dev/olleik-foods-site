@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/admin/require-admin";
 import { getBusinessIdentity } from "@/lib/business";
 import { BUSINESS_TIME_ZONE } from "@/lib/dates";
 import { siteUrl } from "@/lib/email/send";
@@ -14,6 +15,7 @@ const localDay = (iso: string | null, shiftMs = 0) =>
   iso ? new Date(new Date(iso).getTime() + shiftMs).toLocaleDateString("en-CA", { timeZone: BUSINESS_TIME_ZONE }) : "";
 
 export default async function SpecialsPage() {
+  await requireAdmin();
   const [{ specials, migrationApplied }, { products }, business] = await Promise.all([
     fetchAdminSpecials(),
     fetchAdminProducts(),

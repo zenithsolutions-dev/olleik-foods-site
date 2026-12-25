@@ -1,6 +1,6 @@
 import "server-only";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { fetchAllRows } from "@/lib/supabase/fetch-all";
+import { fetchAllRows, throwUnlessMissing } from "@/lib/supabase/fetch-all";
 import type {
   Customer,
   CustomerStatus,
@@ -78,7 +78,7 @@ export async function fetchAdminCustomers(): Promise<AdminCustomers> {
   );
 
   if (error) {
-    console.error("[admin] failed to load customers:", error.message);
+    throwUnlessMissing(error);
     return { customers: [], counts: {}, live: true };
   }
 
@@ -205,7 +205,7 @@ export async function fetchAdminCustomer(
     .maybeSingle();
 
   if (error) {
-    console.error("[admin] failed to load customer:", error.message);
+    throwUnlessMissing(error);
     return { detail: null, live: true };
   }
   if (!row) return { detail: null, live: true };
@@ -222,7 +222,7 @@ export async function fetchAdminCustomer(
       .order("product_id")
       .range(from, to),
   );
-  if (cpErr) console.error("[admin] failed to load customer_products:", cpErr.message);
+  throwUnlessMissing(cpErr);
 
   const assigned: AssignedProduct[] = (cpRows ?? [])
     .filter((r) => r.products)
@@ -250,7 +250,7 @@ export async function fetchAdminCustomer(
     .eq("customer_id", id)
     .order("created_at", { ascending: false });
   if (offerErr) {
-    console.error("[admin] failed to load customer_offers (run migration 0002?):", offerErr.message);
+    throwUnlessMissing(offerErr);
   } else {
     offers = (offerRows as OfferRow[]).map(toOffer);
   }

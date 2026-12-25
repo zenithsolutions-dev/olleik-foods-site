@@ -1,4 +1,5 @@
 import "server-only";
+import { throwUnlessMissing } from "@/lib/supabase/fetch-all";
 import { getAdminClient } from "@/lib/supabase/admin";
 import type { Category } from "./types";
 import { SEED_DATA } from "./mock-data";
@@ -44,7 +45,7 @@ export async function fetchAdminCategories(): Promise<AdminCategories> {
     .order("name", { ascending: true });
 
   if (error) {
-    console.error("[admin] failed to load categories:", error.message);
+    throwUnlessMissing(error);
     return { categories: [], counts: {}, live: true };
   }
 
