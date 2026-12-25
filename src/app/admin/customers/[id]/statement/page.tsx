@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/admin/require-admin";
 import Link from "next/link";
 import { fetchAdminCustomer } from "@/lib/admin/customers-data";
 import { fetchCustomerStatementOrders } from "@/lib/admin/statement-data";
@@ -23,6 +24,7 @@ export default async function CustomerStatementPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<RangeSearchParams>;
 }) {
+  await requireAdmin();
   const [{ id }, sp] = await Promise.all([params, searchParams]);
 
   // Approved D-S1: This month is the default billing rhythm. An empty result

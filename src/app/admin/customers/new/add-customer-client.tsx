@@ -164,7 +164,7 @@ export function AddCustomerClient({ leads, live }: { leads: Lead[]; live: boolea
               page, or add a customer manually.
             </p>
           ) : (
-            <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-surface">
+            <div className="overflow-x-auto rounded-2xl border border-[var(--border)] bg-surface">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-[var(--border)] bg-brand-mist/40 text-left text-[11px] font-semibold uppercase tracking-wider text-muted">

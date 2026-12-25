@@ -33,7 +33,8 @@ const note = (ok, msg) => {
 };
 
 const NOW = new Date("2026-08-03T12:00:00Z");
-const hours = (n) => new Date(NOW.getTime() + n * 3600_000).toISOString();
+// Offer dates are whole days in the shop's zone, stored as UTC midnight.
+const day = (n) => new Date(NOW.getTime() + n * 86400_000).toISOString().slice(0, 10) + "T00:00:00+00:00";
 
 const offer = (over = {}) => ({
   id: over.id ?? Math.random().toString(36).slice(2),
@@ -53,13 +54,13 @@ const offer = (over = {}) => ({
 // ---------- 1+2. grouping vs the pricing rule ----------
 console.log("--- overview grouping agrees with offerIsActiveNow ---");
 {
-  const soon = offer({ id: "soon", endsAt: hours(24) }); // ends tomorrow
-  const edge7 = offer({ id: "edge7", endsAt: hours(EXPIRY_BUCKET_DAYS * 24) }); // exactly 7d
-  const later = offer({ id: "later", endsAt: hours(EXPIRY_BUCKET_DAYS * 24 + 1) }); // just past 7d
+  const soon = offer({ id: "soon", endsAt: day(1) }); // ends tomorrow
+  const edge7 = offer({ id: "edge7", endsAt: day(EXPIRY_BUCKET_DAYS) }); // exactly 7d
+  const later = offer({ id: "later", endsAt: day(EXPIRY_BUCKET_DAYS + 1) }); // just past 7d
   const open = offer({ id: "open" });
-  const sched = offer({ id: "sched", startsAt: hours(48), endsAt: hours(200) });
-  const ended = offer({ id: "ended", endsAt: hours(-24) }); // ended yesterday
-  const ancient = offer({ id: "ancient", endsAt: hours(-(RECENTLY_ENDED_DAYS * 24 + 1)) });
+  const sched = offer({ id: "sched", startsAt: day(2), endsAt: day(8) });
+  const ended = offer({ id: "ended", endsAt: day(-1) }); // ended yesterday
+  const ancient = offer({ id: "ancient", endsAt: day(-(RECENTLY_ENDED_DAYS + 1)) });
   const off = offer({ id: "off", isActive: false });
 
   const all = [soon, edge7, later, open, sched, ended, ancient, off];
@@ -97,18 +98,21 @@ console.log("--- overview grouping agrees with offerIsActiveNow ---");
 // ---------- 3. one expiry definition ----------
 console.log("\n--- one time-to-expiry function, two thresholds ---");
 {
-  const at71h = { endsAt: hours(71) };
-  const at73h = { endsAt: hours(73) };
+  const in3Days = { endsAt: day(3) };
+  const in4Days = { endsAt: day(4) };
   note(
-    offerEndsWithin(at71h, NOW, EXPIRING_SOON_HOURS) && !offerEndsWithin(at73h, NOW, EXPIRING_SOON_HOURS),
-    "72h dashboard flag: 71h in, 73h out — same helper the overview uses",
+    offerEndsWithin(in3Days, NOW, EXPIRING_SOON_HOURS) && !offerEndsWithin(in4Days, NOW, EXPIRING_SOON_HOURS),
+    "72h dashboard flag: 3 days in, 4 days out — same helper the overview uses",
   );
   note(
-    offerEndsWithin(at73h, NOW, EXPIRY_BUCKET_DAYS * 24),
-    "the same 73h offer IS within the overview's 7-day bucket (thresholds differ, function doesn't)",
+    offerEndsWithin(in4Days, NOW, EXPIRY_BUCKET_DAYS * 24),
+    "the same 4-day offer IS within the overview's 7-day bucket (thresholds differ, function doesn't)",
   );
   note(!offerEndsWithin({ endsAt: null }, NOW, 9999), "no end date is never 'expiring'");
-  note(!offerEndsWithin({ endsAt: hours(-1) }, NOW, 9999), "already-ended is never 'expiring'");
+  note(!offerEndsWithin({ endsAt: day(-1) }, NOW, 9999), "already-ended is never 'expiring'");
+  // Both dates are included: 23:59 and 00:01 in the shop's zone (UTC-4 in summer).
+  const today = offer({ startsAt: "2026-08-03T00:00:00+00:00", endsAt: "2026-08-03T00:00:00+00:00" });
+  note(offerIsActiveNow(today, new Date("2026-08-04T03:59:00Z")) && !offerIsActiveNow(today, new Date("2026-08-04T04:01:00Z")) && !offerIsActiveNow(today, new Date("2026-08-03T03:59:00Z")), "a one-day offer runs from midnight to midnight in the shop's zone");
 }
 
 // ---------- 4. apply-effect summary ----------

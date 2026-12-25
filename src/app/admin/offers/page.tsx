@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/admin/require-admin";
 import Link from "next/link";
 import { OffersClient } from "./offers-client";
 import { RunningNow } from "./running-now";
@@ -19,6 +20,7 @@ export default async function OffersPage({
 }: {
   searchParams: Promise<{ tab?: string }>;
 }) {
+  await requireAdmin();
   const [{ templates, live }, overviewRows, { tab }] = await Promise.all([
     fetchAdminOfferTemplates(),
     fetchOffersOverviewRows(),

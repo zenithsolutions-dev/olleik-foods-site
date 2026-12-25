@@ -1,4 +1,5 @@
 import type { OfferDiscountKind } from "@/lib/admin/types";
+import { businessDay } from "./dates.ts";
 
 // Pure pricing logic shared by the admin panel and the customer portal, so the
 // price a customer sees always matches what the admin sees. No I/O, no clock
@@ -21,8 +22,10 @@ export function offerIsActiveNow(
   now: Date,
 ): boolean {
   if (!o.isActive) return false;
-  if (o.startsAt && new Date(o.startsAt) > now) return false;
-  if (o.endsAt && new Date(o.endsAt) < now) return false;
+  // The dates are whole days (stored as UTC midnight): compare days, in the business zone, both ends included.
+  const today = businessDay(now);
+  if (o.startsAt && o.startsAt.slice(0, 10) > today) return false;
+  if (o.endsAt && o.endsAt.slice(0, 10) < today) return false;
   return true;
 }
 

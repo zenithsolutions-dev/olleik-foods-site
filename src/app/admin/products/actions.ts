@@ -117,26 +117,44 @@ export async function createProduct(input: ProductInput): Promise<CreateProductR
   });
 }
 
+// `patch` = only the fields the user changed: a page can be older than a colleague's change.
 export async function updateProduct(
   id: string,
-  input: ProductInput,
+  patch: Partial<ProductInput>,
 ): Promise<ActionResult> {
   await requireAdmin();
   return guardAction("updateProduct", async () => {
-  const invalid = validate(input);
-  if (invalid) return { ok: false, message: invalid };
-
   const admin = getAdminClient();
   if (!admin) return { ok: false, message: "Supabase is not configured." };
 
   // Note the existing image (cleanup) + category/list price (autopilot trigger).
-  const { data: existing } = await admin
+  const { data: existing, error: readErr } = await admin
     .from("products")
-    .select("image_url, category_id, list_price_cents")
+    .select("sku, name, description, category_id, unit, unit_size, list_price_cents, is_active, image_url")
     .eq("id", id)
     .maybeSingle();
+  if (readErr || !existing) return { ok: false, message: "Could not update the product. Please try again." };
+  const input: ProductInput = {
+    sku: existing.sku,
+    name: existing.name,
+    description: existing.description ?? undefined,
+    categoryId: existing.category_id,
+    unit: existing.unit,
+    unitSize: existing.unit_size,
+    listPriceCents: existing.list_price_cents,
+    isActive: existing.is_active,
+    imageUrl: existing.image_url,
+    ...patch,
+  };
+  const invalid = validate(input);
+  if (invalid) return { ok: false, message: invalid };
+  const changed = Object.fromEntries(
+    Object.entries(toRow(input)).filter(([k, v]) => v !== existing[k as keyof typeof existing]),
+  );
 
-  const { error } = await admin.from("products").update(toRow(input)).eq("id", id);
+  const { error } = Object.keys(changed).length
+    ? await admin.from("products").update(changed).eq("id", id)
+    : { error: null };
   if (error) {
     if (error.code === "23505") return { ok: false, message: "That SKU is already in use." };
     console.error("[admin] update product failed:", error.message);
@@ -144,21 +162,19 @@ export async function updateProduct(
   }
 
   const oldUrl = existing?.image_url as string | null | undefined;
-  if (oldUrl && oldUrl !== (input.imageUrl ?? null)) {
-    await deleteProductImageByUrl(oldUrl);
+  if ("image_url" in changed && oldUrl && oldUrl !== (input.imageUrl ?? null)) {
+    // A special keeps a copy of this address: move it along, or its card loses the picture.
+    const { error: moveErr } = await admin.from("specials").update({ image_url: input.imageUrl ?? null }).eq("image_url", oldUrl);
+    if (!moveErr) await deleteProductImageByUrl(oldUrl);
   }
 
   // Autopilot: category moves change which rules apply; list-price changes
   // move list-fallback rows. Either way, this product's computed customer
   // prices must follow immediately.
-  const pricingChanged =
-    existing != null &&
-    ((existing.category_id as string | null) !== (input.categoryId || null) ||
-      (existing.list_price_cents as number) !== input.listPriceCents);
-
+  // On every save, not only when category or price changed: "please retry" after a failed update must repair it.
   let updated = 0;
   let warning: string | undefined;
-  if (pricingChanged) {
+  {
     const swept = await autoRecomputeForScope(admin, { kind: "product", productId: id });
     if ("error" in swept) {
       warning = `Product saved, but auto-update failed: ${swept.error}`;
@@ -318,7 +334,7 @@ export async function receiveStock(
 // products.is_available: stock 0 -> false, stock > 0 -> true.
 export async function setProductInventory(
   productId: string,
-  stockQty: number | null,
+  stockQty: number | null | undefined, // undefined = only the alert level, the count stays
   lowStockThreshold: number,
 ): Promise<ActionResult> {
   await requireAdmin();
@@ -326,11 +342,23 @@ export async function setProductInventory(
   return guardAction("setProductInventory", async () => {
     const admin = getAdminClient();
     if (!admin) return { ok: false, message: "Supabase is not configured." };
-    if (stockQty !== null && (!Number.isInteger(stockQty) || stockQty < 0))
+    if (stockQty != null && (!Number.isInteger(stockQty) || stockQty < 0))
       return { ok: false, message: "Stock must be a whole number of 0 or more." };
     if (!Number.isInteger(lowStockThreshold) || lowStockThreshold < 0)
       return { ok: false, message: "The low-stock alert level must be a whole number of 0 or more." };
 
+    if (stockQty === undefined) {
+      const { error } = await admin
+        .from("product_inventory")
+        .update({ low_stock_threshold: lowStockThreshold, updated_at: new Date().toISOString() })
+        .eq("product_id", productId);
+      if (error) {
+        console.error("[admin] alert level failed:", error.message);
+        return { ok: false, message: "Could not update the alert level. Please try again." };
+      }
+      revalidate();
+      return { ok: true };
+    }
     if (stockQty === null) {
       const { error } = await admin.from("product_inventory").delete().eq("product_id", productId);
       if (error) {

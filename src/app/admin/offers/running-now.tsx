@@ -1,14 +1,14 @@
 import Link from "next/link";
 import type { OffersOverview, OverviewOffer } from "@/lib/admin/offers-overview";
 import { formatDiscount } from "@/lib/admin/offers-format";
-import { BUSINESS_TIME_ZONE } from "@/lib/dates";
+import { businessDay } from "@/lib/dates";
 
 // CP-8a "Running now" (gap F1): the one screen that answers "what is running,
 // on whom, until when?". Read-only server component — every row links to the
 // customer it affects. Urgency is grouping + words, never colour alone.
 
-const fmtDay = (iso: string) =>
-  new Date(iso).toLocaleDateString("en-CA", { dateStyle: "medium", timeZone: BUSINESS_TIME_ZONE });
+// Offer dates are whole days, stored as UTC midnight.
+const fmtOfferDay = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { dateStyle: "medium", timeZone: "UTC" });
 
 function OfferRow({ o, marker }: { o: OverviewOffer; marker?: string }) {
   const discount = formatDiscount(o.discountKind, o.discountValue);
@@ -38,8 +38,8 @@ function OfferRow({ o, marker }: { o: OverviewOffer; marker?: string }) {
         </p>
       </div>
       <p className="text-xs text-muted">
-        {o.startsAt && new Date(o.startsAt) > new Date() ? `starts ${fmtDay(o.startsAt)} · ` : ""}
-        {o.endsAt ? `ends ${fmtDay(o.endsAt)}` : "no end date"}
+        {o.startsAt && o.startsAt.slice(0, 10) > businessDay(new Date()) ? `starts ${fmtOfferDay(o.startsAt)} · ` : ""}
+        {o.endsAt ? `ends ${fmtOfferDay(o.endsAt)}` : "no end date"}
       </p>
     </div>
   );

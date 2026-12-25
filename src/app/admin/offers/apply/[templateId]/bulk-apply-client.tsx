@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ArrowLeft, Send, Users } from "lucide-react";
 import { formatMoney } from "@/lib/admin/store";
+import { BUSINESS_TIME_ZONE } from "@/lib/dates";
 import { formatDiscount } from "@/lib/admin/offers-format";
 import {
   buildBulkPreview,
@@ -41,7 +42,7 @@ export function BulkApplyClient({
   // batch_id minted when THIS preview mounts a confirm — resubmits reuse it.
   const [batchId] = useState(() => crypto.randomUUID());
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<{ applied: number; alreadyApplied: boolean } | null>(null);
+  const [done, setDone] = useState<{ applied: number; alreadyApplied: boolean; moved: number; same: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const now = useMemo(() => new Date(), []);
@@ -95,7 +96,8 @@ export function BulkApplyClient({
       setError(res.message);
       return;
     }
-    setDone({ applied: res.applied, alreadyApplied: res.alreadyApplied });
+    // Now, not at render: the page data behind the preview already includes the batch by then.
+    setDone({ applied: res.applied, alreadyApplied: res.alreadyApplied, moved: preview.customersWithMovement, same: preview.customersNoChange });
   }
 
   const discountLabel = formatDiscount(template.discountKind, template.discountValue);
@@ -116,7 +118,7 @@ export function BulkApplyClient({
           <p className="mt-3 text-sm text-foreground/90">
             {done.alreadyApplied
               ? `These ${done.applied} offers were created by an earlier submission of this same preview — nothing was written twice.`
-              : `"${template.name}" is now running on ${done.applied} customer${done.applied === 1 ? "" : "s"} — ${preview.customersWithMovement} with immediate price movement, ${preview.customersNoChange} where nothing changes (their prices were already at or below the offer).`}
+              : `"${template.name}" is now running on ${done.applied} customer${done.applied === 1 ? "" : "s"} — ${done.moved} with immediate price movement, ${done.same} where nothing changes (their prices were already at or below the offer).`}
           </p>
           <p className="mt-2 text-xs text-muted">
             The whole batch was written in one atomic statement. Undo it any time from{" "}
@@ -241,7 +243,7 @@ export function BulkApplyClient({
                   </span>
                   <span className="text-xs text-muted">
                     {c.lastOrderAt
-                      ? `last order ${new Date(c.lastOrderAt).toLocaleDateString("en-CA", { dateStyle: "medium" })}`
+                      ? `last order ${new Date(c.lastOrderAt).toLocaleDateString("en-CA", { dateStyle: "medium", timeZone: BUSINESS_TIME_ZONE })}`
                       : "no order in 90 days"}
                   </span>
                 </label>

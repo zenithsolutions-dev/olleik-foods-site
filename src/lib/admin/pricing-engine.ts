@@ -209,7 +209,7 @@ export function validMarginPercent(value: number): boolean {
     Number.isFinite(value) &&
     value >= 0 &&
     value <= 500 &&
-    Math.round(value * 100) === value * 100
+    Math.abs(value * 100 - Math.round(value * 100)) < 1e-6 // 17.9 * 100 is 1789.9999999999998
   );
 }
 

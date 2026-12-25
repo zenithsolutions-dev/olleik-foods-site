@@ -61,7 +61,7 @@ export function RecomputeModal({
       role="dialog"
       aria-modal="true"
       className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-brand-deep/40 p-6 backdrop-blur-sm"
-      onClick={onClose}
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
         onClick={(e) => e.stopPropagation()}

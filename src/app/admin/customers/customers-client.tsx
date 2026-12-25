@@ -183,9 +183,10 @@ export function CustomerFormModal({
   title?: string;
   submitLabel?: string;
   onClose: () => void;
-  onSave: (values: CustomerInput) => void;
+  onSave: (values: CustomerInput, changed: Partial<CustomerInput>) => void;
   onArchive?: () => void;
 }) {
+  const [opened] = useState(initial); // what the form was opened with, to know what the user changed
   const [businessName, setBusinessName] = useState(initial?.businessName ?? "");
   const [contactName, setContactName] = useState(initial?.contactName ?? "");
   const [email, setEmail] = useState(initial?.email ?? "");
@@ -195,7 +196,7 @@ export function CustomerFormModal({
   // to be the default here, which let an admin invite a manually added
   // customer who then set a password and was bounced with "not active yet".
   const [status, setStatus] = useState<CustomerStatus>(
-    initial && initial.status !== "archived" ? initial.status : "active",
+    initial?.status ?? "active",
   );
   const [paymentTerms, setPaymentTerms] = useState<PaymentTerms>(
     initial?.paymentTerms ?? "card-on-file",
@@ -207,12 +208,12 @@ export function CustomerFormModal({
       role="dialog"
       aria-modal="true"
       className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-brand-deep/40 p-6 backdrop-blur-sm"
-      onClick={onClose}
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          onSave({
+          const values: CustomerInput = {
             businessName: businessName.trim(),
             contactName: contactName.trim(),
             email: email.trim(),
@@ -220,8 +221,14 @@ export function CustomerFormModal({
             address: address.trim(),
             status,
             paymentTerms,
-            notes: notes.trim() || undefined,
-          });
+            notes: notes.trim(), // "" and not undefined (see the product form)
+          };
+          onSave(
+            values,
+            Object.fromEntries(
+              Object.entries(values).filter(([k, v]) => (v || "") !== (opened?.[k as keyof CustomerInput] || "")),
+            ),
+          );
         }}
         onClick={(e) => e.stopPropagation()}
         className="my-10 w-full max-w-xl rounded-2xl border border-[var(--border)] bg-surface p-6 shadow-2xl"
@@ -249,7 +256,7 @@ export function CustomerFormModal({
           </Field>
           <Field label="Status">
             <select value={status} onChange={(e) => setStatus(e.target.value as CustomerStatus)} className={inputCls}>
-              {STATUSES.map((s) => <option key={s}>{s}</option>)}
+              {(opened?.status === "archived" ? [...STATUSES, "archived"] : STATUSES).map((s) => <option key={s}>{s}</option>)}
             </select>
           </Field>
           <Field label="Address" full>

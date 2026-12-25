@@ -1,5 +1,6 @@
 "use client";
 
+import { percentFrom } from "@/lib/admin/dollars";
 import { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import type { Category, Customer, PricingRule, Product } from "@/lib/admin/types";
@@ -166,10 +167,7 @@ function ProductRulesCard({
                 {editingId === r.id ? (
                   <span className="inline-flex items-center gap-1">
                     <input
-                      type="number"
-                      min="0"
-                      max="500"
-                      step="0.01"
+                      inputMode="decimal"
                       value={editValue}
                       onChange={(e) => setEditValue(e.target.value)}
                       className="w-20 rounded-md border border-[var(--border)] bg-background px-2 py-1 text-right font-mono text-sm"
@@ -216,7 +214,7 @@ function ProductRulesCard({
                           upsertPricingRule({
                             scope: "product",
                             productId: r.productId,
-                            marginPercent: parseFloat(editValue),
+                            marginPercent: percentFrom(editValue),
                             isPriority: editPriority,
                             isActive: r.isActive,
                           }),
@@ -286,10 +284,7 @@ function ProductRulesCard({
           ))}
         </select>
         <input
-          type="number"
-          min="0"
-          max="500"
-          step="0.01"
+          inputMode="decimal"
           value={value}
           onChange={(e) => setValue(e.target.value)}
           placeholder="25"
@@ -313,7 +308,7 @@ function ProductRulesCard({
               upsertPricingRule({
                 scope: "product",
                 productId,
-                marginPercent: parseFloat(value),
+                marginPercent: percentFrom(value),
                 isPriority: priority,
               }),
             );
@@ -384,10 +379,7 @@ function GlobalRuleCard({
           {(!rule || editing) && (
             <div className="flex items-center gap-2">
               <input
-                type="number"
-                min="0"
-                max="500"
-                step="0.01"
+                inputMode="decimal"
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
                 placeholder="20"
@@ -399,7 +391,7 @@ function GlobalRuleCard({
                 disabled={busy || value.trim() === ""}
                 onClick={async () => {
                   const ok = await onRun(() =>
-                    upsertPricingRule({ scope: "global", marginPercent: parseFloat(value) }),
+                    upsertPricingRule({ scope: "global", marginPercent: percentFrom(value) }),
                   );
                   if (ok) setEditing(false);
                 }}
@@ -466,10 +458,7 @@ function CategoryRulesCard({
                 {editingId === r.id ? (
                   <span className="inline-flex items-center gap-1">
                     <input
-                      type="number"
-                      min="0"
-                      max="500"
-                      step="0.01"
+                      inputMode="decimal"
                       value={editValue}
                       onChange={(e) => setEditValue(e.target.value)}
                       className="w-20 rounded-md border border-[var(--border)] bg-background px-2 py-1 text-right font-mono text-sm"
@@ -516,7 +505,7 @@ function CategoryRulesCard({
                           upsertPricingRule({
                             scope: "category",
                             categoryId: r.categoryId,
-                            marginPercent: parseFloat(editValue),
+                            marginPercent: percentFrom(editValue),
                             isPriority: editPriority,
                             isActive: r.isActive,
                           }),
@@ -586,10 +575,7 @@ function CategoryRulesCard({
           ))}
         </select>
         <input
-          type="number"
-          min="0"
-          max="500"
-          step="0.01"
+          inputMode="decimal"
           value={value}
           onChange={(e) => setValue(e.target.value)}
           placeholder="40"
@@ -613,7 +599,7 @@ function CategoryRulesCard({
               upsertPricingRule({
                 scope: "category",
                 categoryId,
-                marginPercent: parseFloat(value),
+                marginPercent: percentFrom(value),
                 isPriority: priority,
               }),
             );
@@ -671,10 +657,7 @@ function CustomerRulesCard({
                 {editingId === r.id ? (
                   <span className="inline-flex items-center gap-1">
                     <input
-                      type="number"
-                      min="0"
-                      max="500"
-                      step="0.01"
+                      inputMode="decimal"
                       value={editValue}
                       onChange={(e) => setEditValue(e.target.value)}
                       className="w-20 rounded-md border border-[var(--border)] bg-background px-2 py-1 text-right font-mono text-sm"
@@ -705,7 +688,7 @@ function CustomerRulesCard({
                           upsertPricingRule({
                             scope: "customer",
                             customerId: r.customerId,
-                            marginPercent: parseFloat(editValue),
+                            marginPercent: percentFrom(editValue),
                             isActive: r.isActive,
                           }),
                         );
@@ -773,10 +756,7 @@ function CustomerRulesCard({
           ))}
         </select>
         <input
-          type="number"
-          min="0"
-          max="500"
-          step="0.01"
+          inputMode="decimal"
           value={value}
           onChange={(e) => setValue(e.target.value)}
           placeholder="15"
@@ -788,7 +768,7 @@ function CustomerRulesCard({
           disabled={busy || !customerId || value.trim() === ""}
           onClick={async () => {
             const ok = await onRun(() =>
-              upsertPricingRule({ scope: "customer", customerId, marginPercent: parseFloat(value) }),
+              upsertPricingRule({ scope: "customer", customerId, marginPercent: percentFrom(value) }),
             );
             if (ok) {
               setCustomerId("");

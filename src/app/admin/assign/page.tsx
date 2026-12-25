@@ -4,7 +4,7 @@ import { fetchAdminCategories } from "@/lib/admin/categories-data";
 import { fetchAdminCustomers } from "@/lib/admin/customers-data";
 import { fetchPricingRules, fetchProductCosts } from "@/lib/admin/pricing-data";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { fetchAllRows } from "@/lib/supabase/fetch-all";
+import { fetchAllRows, throwUnlessMissing } from "@/lib/supabase/fetch-all";
 import { requireOwner } from "@/lib/admin/require-admin";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +28,7 @@ export default async function AssignPage() {
   const admin = getAdminClient();
   let existingPairs: string[] = [];
   if (admin) {
-    const { data } = await fetchAllRows<{ customer_id: string; product_id: string }>((from, to) =>
+    const { data, error } = await fetchAllRows<{ customer_id: string; product_id: string }>((from, to) =>
       admin
         .from("customer_products")
         .select("customer_id, product_id")
@@ -36,6 +36,7 @@ export default async function AssignPage() {
         .order("product_id")
         .range(from, to),
     );
+    throwUnlessMissing(error);
     existingPairs = (data ?? []).map(
       (r) => `${r.customer_id}:${r.product_id}`,
     );

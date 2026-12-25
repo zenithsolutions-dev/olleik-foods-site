@@ -83,21 +83,31 @@ export async function computeRecomputeRows(
     return { error: "Could not read the assignments to recompute." };
   }
 
-  const [{ data: costRows }, { rules }, { data: catRows }, { data: metaRows }] = await Promise.all([
+  const [
+    { data: costRows, error: costErr },
+    rulesRead,
+    { data: catRows, error: catErr },
+    { data: metaRows, error: metaErr },
+  ] = await Promise.all([
     fetchAllRows((from, to) =>
       admin.from("product_costs").select("product_id, cost_cents").order("product_id").range(from, to),
     ),
-    fetchPricingRules(),
+    fetchPricingRules().catch(() => null),
     admin.from("categories").select("id, parent_id"),
-    fetchAllRows((from, to) =>
-      admin
-        .from("customer_product_pricing_meta")
-        .select("customer_id, product_id, price_source")
-        .order("customer_id")
-        .order("product_id")
-        .range(from, to),
-    ),
+    fetchAllRows((from, to) => {
+      let query = admin.from("customer_product_pricing_meta").select("customer_id, product_id, price_source");
+      if (scope.kind === "customer") query = query.eq("customer_id", scope.customerId);
+      if (scope.kind === "product") query = query.eq("product_id", scope.productId);
+      return query.order("customer_id").order("product_id").range(from, to);
+    }),
   ]);
+  // A missing cost or rule means "list price" below: never compute from a read that failed.
+  if (costErr || !rulesRead || catErr || metaErr) {
+    console.error("[admin] recompute inputs failed:", (costErr ?? catErr ?? metaErr)?.message ?? "rules");
+    return { error: "Could not read costs and rules, no price was changed. Please save again." };
+  }
+
+  const { rules } = rulesRead;
 
   const costs = new Map(
     ((costRows as { product_id: string; cost_cents: number }[]) ?? []).map((r) => [

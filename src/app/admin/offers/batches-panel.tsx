@@ -16,6 +16,8 @@ import { BUSINESS_TIME_ZONE } from "@/lib/dates";
 
 const fmtDay = (iso: string) =>
   new Date(iso).toLocaleDateString("en-CA", { dateStyle: "medium", timeZone: BUSINESS_TIME_ZONE });
+// Offer dates are whole days, stored as UTC midnight.
+const fmtOfferDay = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { dateStyle: "medium", timeZone: "UTC" });
 
 export function BatchesPanel({ batches }: { batches: BatchSummary[] }) {
   const router = useRouter();
@@ -76,7 +78,7 @@ export function BatchesPanel({ batches }: { batches: BatchSummary[] }) {
               {b.originalSize === 1 ? "" : "s"}
               {b.removedIndividually > 0 &&
                 ` · ${b.remaining} remain (${b.removedIndividually} removed individually)`}
-              {b.endsAt ? ` · ends ${fmtDay(b.endsAt)}` : " · no end date"}
+              {b.endsAt ? ` · ends ${fmtOfferDay(b.endsAt)}` : " · no end date"}
             </p>
           </div>
           <button
