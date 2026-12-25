@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { createClient } from "@supabase/supabase-js";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { resolveLandingRoute } from "./actions";
 
@@ -55,7 +56,11 @@ export function LoginClient() {
     setNotice(null);
     setPending(true);
     try {
-      const supabase = createSupabaseBrowserClient();
+      // Not the usual browser client: a link asked for by that one (PKCE) opens only in the browser that asked, and
+      // people open the mail on their phone. /auth/confirm takes this kind of link on any device.
+      const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+        auth: { flowType: "implicit", persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      });
       const redirectTo = `${window.location.origin}/auth/confirm?next=/auth/set-password`;
       await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
       // Neutral message — never reveal whether the email exists.
